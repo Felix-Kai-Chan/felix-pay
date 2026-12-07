@@ -1,18 +1,19 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { useAccount, useChainId, useSwitchChain, useSignTypedData } from 'wagmi'
 import { parseSignature } from 'viem'
-import { ArrowRight, CheckCircle2, Copy, Loader2, Lock, Wallet, XCircle } from 'lucide-react'
+import { ArrowRight, CheckCircle2, Copy, Loader2, Lock, RefreshCw, Wallet, XCircle } from 'lucide-react'
 import { activeChain } from '@/lib/wagmi'
-import { EXPLORER_URL, TUSD8_ADDRESS, getOrder, relayPayment } from '@/lib/api'
+import { EXPLORER_URL, TUSD8_ADDRESS, relayPayment } from '@/lib/api'
+import { isOrderSettled, useOrderPolling } from '@/lib/use-order-polling'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { formatAmount, getStatusColor, getStatusLabel } from '@/lib/utils'
 
-type Phase = 'idle' | 'signing' | 'submitting' | 'success' | 'error'
+type Phase = 'idle' | 'signing' | 'submitting' | 'submitted' | 'error'
 
 const EIP712_TYPES = {
   TransferWithAuthorization: [
@@ -40,48 +41,24 @@ export default function CheckoutClient() {
   const { switchChainAsync } = useSwitchChain()
   const { signTypedDataAsync } = useSignTypedData()
 
-  const [loaded, setLoaded] = useState(false)
-  const [state, setState] = useState<string>('submitted')
-  const [merchant, setMerchant] = useState<`0x${string}` | null>(qMerchant)
-  const [amount, setAmount] = useState<string | null>(qAmount)
-  const [invoiceId, setInvoiceId] = useState<`0x${string}` | null>(qInvoiceId)
-  const [nonce, setNonce] = useState<`0x${string}` | null>(qNonce)
-  const [validAfter, setValidAfter] = useState(qValidAfter)
-  const [validBefore, setValidBefore] = useState(qValidBefore)
+  const { order, loading, error: orderError, timedOut, refresh, startPolling } = useOrderPolling(paymentId)
+
   const [phase, setPhase] = useState<Phase>('idle')
   const [error, setError] = useState<string | null>(null)
-  const [txHash, setTxHash] = useState<`0x${string}` | null>(null)
+  const [localTxHash, setLocalTxHash] = useState<`0x${string}` | null>(null)
+
+  // 后端订单是签名参数的权威来源，URL 参数仅作首屏兜底。
+  const state = order?.state ?? 'submitted'
+  const merchant = order?.merchant ?? qMerchant
+  const amount = order?.amount ?? qAmount
+  const invoiceId = order?.invoiceId ?? qInvoiceId
+  const nonce = order?.nonce ?? qNonce
+  const validAfter = order ? String(order.validAfter) : qValidAfter
+  const validBefore = order ? String(order.validBefore) : qValidBefore
+  const txHash = localTxHash ?? order?.txHash ?? null
 
   const signingReady = Boolean(invoiceId && nonce && validAfter && validBefore)
-
-  useEffect(() => {
-    if (!paymentId) {
-      setLoaded(true)
-      return
-    }
-    let active = true
-    void (async () => {
-      try {
-        const res = await getOrder(paymentId)
-        if (!active) return
-        setState(res.state)
-        if (res.merchant) setMerchant(res.merchant)
-        if (res.amount) setAmount(res.amount)
-        if (res.invoiceId) setInvoiceId(res.invoiceId)
-        if (res.nonce) setNonce(res.nonce)
-        setValidAfter(String(res.validAfter))
-        setValidBefore(String(res.validBefore))
-      } catch (e) {
-        if (active) setError(e instanceof Error ? e.message : '加载订单失败')
-      } finally {
-        if (active) setLoaded(true)
-      }
-    })()
-    return () => {
-      active = false
-    }
-  }, [paymentId])
-
+  const settled = isOrderSettled(state)
   const onChain = chainId === activeChain.id
 
   const pay = useCallback(async () => {
@@ -137,26 +114,22 @@ export default function CheckoutClient() {
           },
         ],
       })
-      setTxHash(res.txHash)
-      setPhase('success')
+      setLocalTxHash(res.txHash)
+      setPhase('submitted')
+      // 交易已广播，开始轮询直到链上确认。
+      startPolling()
     } catch (e) {
       setError(e instanceof Error ? e.message : '签名或支付失败')
       setPhase('error')
     }
-  }, [address, amount, merchant, onChain, paymentId, invoiceId, nonce, validAfter, validBefore, signTypedDataAsync, switchChainAsync])
+  }, [
+    address, amount, merchant, onChain, paymentId, invoiceId, nonce,
+    validAfter, validBefore, signTypedDataAsync, switchChainAsync, startPolling,
+  ])
 
   const copy = (text: string) => void navigator.clipboard.writeText(text)
 
   const amountView = useMemo(() => (amount ? formatAmount(amount) : '—'), [amount])
-
-  if (!loaded) {
-    return (
-      <div className="flex min-h-[320px] flex-col items-center justify-center">
-        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-        <p className="mt-3 text-sm text-muted-foreground">加载订单信息…</p>
-      </div>
-    )
-  }
 
   if (!paymentId) {
     return (
@@ -170,6 +143,18 @@ export default function CheckoutClient() {
       </Card>
     )
   }
+
+  if (loading && !order) {
+    return (
+      <div className="flex min-h-[320px] flex-col items-center justify-center">
+        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+        <p className="mt-3 text-sm text-muted-foreground">加载订单信息…</p>
+      </div>
+    )
+  }
+
+  const showResult = Boolean(txHash) || settled || phase === 'submitted'
+  const busy = phase === 'signing' || phase === 'submitting'
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">
@@ -193,89 +178,155 @@ export default function CheckoutClient() {
           </div>
           <dl className="space-y-3 text-sm">
             <Row label="Payment ID" value={paymentId} />
-            <Row label="Invoice ID" value={qInvoiceId ?? '链接未携带（后端状态接口未返回）'} />
+            <Row label="Invoice ID" value={invoiceId ?? '—'} />
             <Row label="收款地址" value={merchant ?? '—'} />
           </dl>
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">付款</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <Step done={isConnected} icon={<Wallet className="h-4 w-4" />} title="连接钱包">
-            {isConnected && address ? (
-              <span className="font-mono text-xs text-muted-foreground">
-                {address.slice(0, 6)}…{address.slice(-4)}
-              </span>
-            ) : (
-              <p className="text-xs text-muted-foreground">请使用顶部导航的连接钱包按钮。</p>
-            )}
-          </Step>
-
-          <Step done={onChain} icon={<Lock className="h-4 w-4" />} title={`网络：${activeChain.name}`}>
-            {onChain ? (
-              <span className="text-xs text-muted-foreground">已连接正确网络</span>
-            ) : (
-              <Button size="sm" variant="outline" onClick={() => void switchChainAsync({ chainId: activeChain.id })}>
-                切换网络
-              </Button>
-            )}
-          </Step>
-
-          <Step done={phase === 'success'} icon={<CheckCircle2 className="h-4 w-4" />} title="EIP-712 授权签名">
-            {!signingReady && (
-              <p className="rounded-md border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-800">
-                当前链接缺少 invoiceId / nonce / 有效期参数。后端 <code>GET /api/v1/orders/:paymentId</code> 未返回这些字段，
-                请使用「创建发票」成功后生成的 Checkout 链接进入本页。
-              </p>
-            )}
-            {signingReady && phase !== 'success' && (
-              <Button onClick={() => void pay()} disabled={!isConnected || phase === 'signing' || phase === 'submitting'}>
-                {phase === 'signing' && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                {phase === 'submitting' && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                {phase === 'signing' ? '等待钱包签名…' : phase === 'submitting' ? '提交交易…' : '签名并支付'}
-              </Button>
-            )}
-            {phase === 'success' && <span className="text-xs text-green-700">签名与提交完成</span>}
-          </Step>
-
-          {error && (
-            <p className="rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-700">{error}</p>
-          )}
-        </CardContent>
-      </Card>
-
-      {phase === 'success' && txHash && (
+      {!settled && (
         <Card>
           <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base text-green-700">
-              <CheckCircle2 className="h-5 w-5" /> 支付已提交
-            </CardTitle>
+            <CardTitle className="text-base">付款</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="flex items-center gap-2 rounded-md border border-border bg-muted/40 p-2">
-              <code className="flex-1 truncate font-mono text-xs">{txHash}</code>
-              <Button size="sm" variant="ghost" onClick={() => copy(txHash)} aria-label="复制交易哈希">
-                <Copy className="h-3.5 w-3.5" />
-              </Button>
-            </div>
-            <a
-              className={EXPLORER_URL ? 'inline-flex items-center gap-1 text-sm font-medium text-indigo-700 hover:underline' : 'hidden'}
-              href={EXPLORER_URL ? `${EXPLORER_URL}/tx/${txHash}` : '#'}
-              target="_blank"
-              rel="noreferrer"
-            >
-              在 Aevum Explorer 查看 <ArrowRight className="h-3 w-3" />
-            </a>
+            <Step done={isConnected} icon={<Wallet className="h-4 w-4" />} title="连接钱包">
+              {isConnected && address ? (
+                <span className="font-mono text-xs text-muted-foreground">
+                  {address.slice(0, 6)}…{address.slice(-4)}
+                </span>
+              ) : (
+                <p className="text-xs text-muted-foreground">请使用顶部导航的连接钱包按钮。</p>
+              )}
+            </Step>
+
+            <Step done={onChain} icon={<Lock className="h-4 w-4" />} title={`网络：${activeChain.name}`}>
+              {onChain ? (
+                <span className="text-xs text-muted-foreground">已连接正确网络</span>
+              ) : (
+                <Button size="sm" variant="outline" onClick={() => void switchChainAsync({ chainId: activeChain.id })}>
+                  切换网络
+                </Button>
+              )}
+            </Step>
+
+            <Step done={phase === 'submitted'} icon={<CheckCircle2 className="h-4 w-4" />} title="EIP-712 授权签名">
+              {!signingReady && (
+                <p className="rounded-md border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-800">
+                  当前链接缺少 invoiceId / nonce / 有效期参数，且后端状态接口未返回这些字段。
+                  请使用「创建发票」成功后生成的 Checkout 链接进入本页。
+                </p>
+              )}
+              {signingReady && phase !== 'submitted' && (
+                <Button onClick={() => void pay()} disabled={!isConnected || busy}>
+                  {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                  {phase === 'signing' ? '等待钱包签名…' : phase === 'submitting' ? '提交交易…' : phase === 'error' ? '重新签名并支付' : '签名并支付'}
+                </Button>
+              )}
+              {phase === 'submitted' && <span className="text-xs text-green-700">签名已完成，交易已提交</span>}
+            </Step>
+
+            {(error || orderError) && (
+              <p className="rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-700">{error ?? orderError}</p>
+            )}
           </CardContent>
-          <CardFooter>
-            <p className="text-xs text-muted-foreground">链上确认后，状态会更新为 confirmed / finalized。</p>
-          </CardFooter>
         </Card>
       )}
+
+      {showResult && (
+        <ResultCard
+          state={state}
+          txHash={txHash}
+          reason={order?.reason}
+          blockNumber={order?.blockNumber}
+          timedOut={timedOut}
+          onRefresh={() => void refresh()}
+          onCopy={copy}
+        />
+      )}
     </div>
+  )
+}
+
+function ResultCard({
+  state,
+  txHash,
+  reason,
+  blockNumber,
+  timedOut,
+  onRefresh,
+  onCopy,
+}: {
+  state: string
+  txHash: string | null
+  reason?: string
+  blockNumber?: number
+  timedOut: boolean
+  onRefresh: () => void
+  onCopy: (text: string) => void
+}) {
+  const failed = state === 'failed'
+  const done = state === 'confirmed' || state === 'finalized'
+
+  const title = failed ? '支付失败' : state === 'finalized' ? '支付已最终确认' : state === 'confirmed' ? '支付已确认' : '已提交，等待链上确认'
+  const tone = failed ? 'text-red-700' : done ? 'text-green-700' : 'text-amber-700'
+  const Icon = failed ? XCircle : done ? CheckCircle2 : Loader2
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className={`flex items-center gap-2 text-base ${tone}`}>
+          <Icon className={`h-5 w-5 ${!failed && !done ? 'animate-spin' : ''}`} /> {title}
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {failed && reason && (
+          <p className="rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-700">
+            链上原因：{reason}
+          </p>
+        )}
+        {!failed && !done && timedOut && (
+          <div className="flex flex-col gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 sm:flex-row sm:items-center sm:justify-between">
+            <span>链上确认较慢，已停止自动刷新。Indexer 每 5 秒扫描一次，可稍后手动刷新。</span>
+            <Button size="sm" variant="outline" onClick={onRefresh}>
+              <RefreshCw className="mr-1 h-3 w-3" /> 立即刷新
+            </Button>
+          </div>
+        )}
+        {txHash && (
+          <div className="flex items-center gap-2 rounded-md border border-border bg-muted/40 p-2">
+            <code className="flex-1 truncate font-mono text-xs">{txHash}</code>
+            <Button size="sm" variant="ghost" onClick={() => onCopy(txHash)} aria-label="复制交易哈希">
+              <Copy className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+        )}
+        {typeof blockNumber === 'number' && (
+          <p className="text-xs text-muted-foreground">区块高度：{blockNumber}</p>
+        )}
+        {EXPLORER_URL && txHash && (
+          <a
+            className="inline-flex items-center gap-1 text-sm font-medium text-indigo-700 hover:underline"
+            href={`${EXPLORER_URL}/tx/${txHash}`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            在区块浏览器查看 <ArrowRight className="h-3 w-3" />
+          </a>
+        )}
+      </CardContent>
+      <CardFooter>
+        <p className="text-xs text-muted-foreground">
+          {done
+            ? state === 'finalized'
+              ? '该笔支付已达到最终性，不可回滚。'
+              : '已计入账本；达到最终性后会显示为「已最终确认」。'
+            : failed
+              ? '该笔授权未能在链上完成，可修正后重新发起。'
+              : '页面每 2 秒自动查询一次状态。'}
+        </p>
+      </CardFooter>
+    </Card>
   )
 }
 

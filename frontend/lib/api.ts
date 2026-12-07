@@ -43,6 +43,9 @@ export interface OrderResponse {
   txHash?: Hex
   blockNumber?: number
   confirmedAt?: number
+  finalizedAt?: number
+  payer?: Address
+  reason?: string
 }
 
 export interface BatchResponse {

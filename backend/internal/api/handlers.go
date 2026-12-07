@@ -133,13 +133,22 @@ func (h *Handlers) GetOrder(w http.ResponseWriter, r *http.Request) {
 
 	var state, invoiceID, merchant, amount, nonce string
 	var validAfter, validBefore int64
-	var txHash sql.NullString
+	var txHash, payer, reason sql.NullString
 	var blockNumber sql.NullInt64
-	var confirmedAt sql.NullTime
+	var confirmedAt, finalizedAt sql.NullTime
 	err := h.d.QueryRowContext(r.Context(), `
-		SELECT state, invoice_id, merchant, amount, nonce, valid_after, valid_before, tx_hash, block_number, confirmed_at
-		FROM orders WHERE payment_id = $1
-	`, paymentId).Scan(&state, &invoiceID, &merchant, &amount, &nonce, &validAfter, &validBefore, &txHash, &blockNumber, &confirmedAt)
+		SELECT o.state, o.invoice_id, o.merchant, o.amount, o.nonce, o.valid_after, o.valid_before,
+		       o.tx_hash, o.block_number, o.confirmed_at, o.finalized_at, p.payer, p.reason
+		FROM orders o
+		LEFT JOIN LATERAL (
+			SELECT payer, reason FROM payments p
+			WHERE p.payment_id = o.payment_id
+			ORDER BY p.block_number DESC, p.log_index DESC
+			LIMIT 1
+		) p ON true
+		WHERE o.payment_id = $1
+	`, paymentId).Scan(&state, &invoiceID, &merchant, &amount, &nonce, &validAfter, &validBefore,
+		&txHash, &blockNumber, &confirmedAt, &finalizedAt, &payer, &reason)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			http.Error(w, "order not found", http.StatusNotFound)
@@ -167,6 +176,15 @@ func (h *Handlers) GetOrder(w http.ResponseWriter, r *http.Request) {
 	}
 	if confirmedAt.Valid {
 		resp["confirmedAt"] = confirmedAt.Time.Unix()
+	}
+	if finalizedAt.Valid {
+		resp["finalizedAt"] = finalizedAt.Time.Unix()
+	}
+	if payer.Valid && payer.String != "" {
+		resp["payer"] = payer.String
+	}
+	if reason.Valid && reason.String != "" {
+		resp["reason"] = reason.String
 	}
 	writeJSON(w, http.StatusOK, resp)
 }

@@ -155,6 +155,7 @@ type Relayer struct {
 	nonceMu    sync.Mutex
 	nextNonce  uint64
 	nonceReady bool
+	relayMu    sync.Mutex
 	logger     *slog.Logger
 }
 
@@ -287,6 +288,10 @@ func mustABIType(name string) abi.Type {
 
 // Relay 接收前端订单，组装 payBatch 并广播。
 func (r *Relayer) Relay(ctx context.Context, req RelayRequest) (*RelayResponse, error) {
+	// 串行化广播：nonce 分配与失败回滚共用同一份内存状态，并发调用会互相踩踏。
+	r.relayMu.Lock()
+	defer r.relayMu.Unlock()
+
 	if len(req.Orders) == 0 {
 		return nil, fmt.Errorf("empty orders")
 	}

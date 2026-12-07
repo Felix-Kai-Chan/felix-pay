@@ -11,7 +11,9 @@ interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {
 
 const Input = React.forwardRef<HTMLInputElement, InputProps>(
   ({ className, label, error, helperText, id, ...props }, ref) => {
-    const inputId = id || `input-${Math.random().toString(36).slice(2)}`
+    // useId 保证服务端与客户端一致，避免 hydration 不匹配。
+    const generatedId = React.useId()
+    const inputId = id ?? generatedId
     return (
       <div className="w-full space-y-1">
         {label && (

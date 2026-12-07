@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -53,16 +54,21 @@ func main() {
 	}
 	logger.Info("chain id confirmed", "chain_id", actualChainID.Int64())
 
+	finalityDepth := envUint64("FINALITY_DEPTH", 12)
+	reorgWindow := envUint64("REORG_WINDOW", 64)
+	pollInterval := time.Duration(envUint64("POLL_INTERVAL_SECONDS", 5)) * time.Second
+
 	idx := indexer.NewIndexer(d, reader, indexer.Config{
 		RPCURL:        rpcURL,
 		ContractAddr:  contractAddr.Hex(),
 		ChainID:       actualChainID.Int64(),
-		PollInterval:  5 * time.Second,
-		ReorgWindow:   64,
-		FinalityDepth: 12,
+		PollInterval:  pollInterval,
+		ReorgWindow:   reorgWindow,
+		FinalityDepth: finalityDepth,
 		StartBlock:    1,
 		BatchSize:     100,
 	}, logger)
+	logger.Info("indexer config", "finality_depth", finalityDepth, "reorg_window", reorgWindow, "poll_interval", pollInterval.String())
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -72,4 +78,17 @@ func main() {
 		os.Exit(1)
 	}
 	logger.Info("indexer exited")
+}
+
+// envUint64 读取无符号整型环境变量，缺失或非法时回退到默认值。
+func envUint64(key string, def uint64) uint64 {
+	raw := os.Getenv(key)
+	if raw == "" {
+		return def
+	}
+	v, err := strconv.ParseUint(raw, 10, 64)
+	if err != nil {
+		return def
+	}
+	return v
 }

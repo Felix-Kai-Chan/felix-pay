@@ -16,7 +16,7 @@ import {
 } from '@/components/ui/card'
 import { createOrder } from '@/lib/api'
 import type { Address, Hex } from 'viem'
-import { keccak256, stringToBytes } from 'viem'
+import { concat, keccak256, stringToBytes, toHex } from 'viem'
 
 interface CreateInvoiceForm {
   merchant: string
@@ -24,6 +24,16 @@ interface CreateInvoiceForm {
   invoiceId?: string
   validAfter?: string
   validBefore?: string
+}
+
+
+// invoiceId 参与 nonce 派生（keccak256(abi.encode(Payment, invoiceId))），必须全局唯一，
+// 否则同一描述的第二张发票会复用已消费的 EIP-3009 nonce。
+function newInvoiceId(description?: string): Hex {
+  const random = new Uint8Array(32)
+  crypto.getRandomValues(random)
+  const seed = `${description?.trim() || 'invoice'}|${Date.now()}|${toHex(random)}`
+  return keccak256(concat([stringToBytes(seed)]))
 }
 
 function toSmallestUnit(value: string): string {
@@ -59,7 +69,7 @@ export default function CreateInvoicePage() {
       const res = await createOrder({
         merchant: form.merchant as Address,
         amount: toSmallestUnit(form.amount),
-        invoiceId: keccak256(stringToBytes(form.invoiceId?.trim() || `invoice-${Date.now()}`)),
+        invoiceId: newInvoiceId(form.invoiceId),
         validAfter: form.validAfter || undefined,
         validBefore: form.validBefore || undefined,
       })
