@@ -73,9 +73,11 @@ CREATE TABLE IF NOT EXISTS orders (
 `
 const advisoryLockKey int64 = 0x46656C6978506179 // "FelixPay"
 
+// DB 封装连接池与索引器独占锁的专用连接。
 type DB struct {
 	*sql.DB
-	logger *slog.Logger
+	logger   *slog.Logger
+	lockConn *sql.Conn
 }
 
 // Open 打开连接池并做一次 Ping 验证。
@@ -153,22 +155,54 @@ func splitDDL(ddl string) []string {
 	return stmts
 }
 
-// TryAdvisoryLock 尝试获取索引器独占锁，失败返回 false（另一个实例已持有）。
+// TryAdvisoryLock 在专用连接上获取索引器独占锁。
+// advisory lock 是会话级的，必须固定在同一条连接上，否则连接池轮换会让锁丢失。
 func (d *DB) TryAdvisoryLock(ctx context.Context) (bool, error) {
-	var acquired bool
-	err := d.QueryRowContext(ctx, "SELECT pg_try_advisory_lock($1)", advisoryLockKey).Scan(&acquired)
+	conn, err := d.Conn(ctx)
 	if err != nil {
+		return false, fmt.Errorf("acquire conn: %w", err)
+	}
+
+	var acquired bool
+	if err := conn.QueryRowContext(ctx, "SELECT pg_try_advisory_lock($1)", advisoryLockKey).Scan(&acquired); err != nil {
+		conn.Close()
 		return false, fmt.Errorf("try advisory lock: %w", err)
 	}
-	return acquired, nil
+
+	if !acquired {
+		conn.Close()
+		return false, nil
+	}
+
+	d.lockConn = conn
+	return true, nil
 }
 
-// ReleaseAdvisoryLock 释放 advisory lock。
-func (d *DB) ReleaseAdvisoryLock(ctx context.Context) (bool, error) {
-	var released bool
-	err := d.QueryRowContext(ctx, "SELECT pg_advisory_unlock($1)", advisoryLockKey).Scan(&released)
-	if err != nil {
-		return false, fmt.Errorf("release advisory lock: %w", err)
+// ReleaseAdvisoryLock 释放专用连接上的 advisory lock 并关闭该连接。
+func (d *DB) ReleaseAdvisoryLock(ctx context.Context) error {
+	if d.lockConn == nil {
+		return nil
 	}
-	return released, nil
+
+	conn := d.lockConn
+	d.lockConn = nil
+
+	if _, err := conn.ExecContext(ctx, "SELECT pg_advisory_unlock($1)", advisoryLockKey); err != nil {
+		conn.Close()
+		return fmt.Errorf("release advisory lock: %w", err)
+	}
+
+	if err := conn.Close(); err != nil {
+		return fmt.Errorf("close lock conn: %w", err)
+	}
+	return nil
+}
+
+// Close 先释放锁连接，再关闭连接池。
+func (d *DB) Close() error {
+	if d.lockConn != nil {
+		_ = d.lockConn.Close()
+		d.lockConn = nil
+	}
+	return d.DB.Close()
 }
