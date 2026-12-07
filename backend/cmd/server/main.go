@@ -11,7 +11,6 @@ import (
 	"syscall"
 	"time"
 
-
 	"felix-pay/backend/internal/api"
 	"felix-pay/backend/internal/config"
 	"felix-pay/backend/internal/db"
