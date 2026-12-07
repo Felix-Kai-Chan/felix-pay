@@ -93,6 +93,10 @@ func (h *Handlers) CreateOrder(w http.ResponseWriter, r *http.Request) {
 	if invoiceId == "" {
 		invoiceId = common.BytesToHash(crypto.Keccak256([]byte(fmt.Sprintf("%d-%s", now, body.Merchant)))).Hex()
 	}
+	if len(invoiceId) != 66 || !strings.HasPrefix(invoiceId, "0x") {
+		http.Error(w, "invoiceId must be a 32-byte hex value", http.StatusBadRequest)
+		return
+	}
 
 	invHash := common.HexToHash(invoiceId)
 	nonce := crypto.Keccak256Hash(append(common.LeftPadBytes(contractAddr.Bytes(), 32), invHash.Bytes()...))
@@ -127,13 +131,14 @@ func (h *Handlers) GetOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var state, merchant, amount, txHash string
+	var state, invoiceID, merchant, amount, nonce, txHash string
+	var validAfter, validBefore int64
 	var blockNumber sql.NullInt64
 	var confirmedAt sql.NullTime
 	err := h.d.QueryRowContext(r.Context(), `
-		SELECT state, merchant, amount, tx_hash, block_number, confirmed_at
+		SELECT state, invoice_id, merchant, amount, nonce, valid_after, valid_before, tx_hash, block_number, confirmed_at
 		FROM orders WHERE payment_id = $1
-	`, paymentId).Scan(&state, &merchant, &amount, &txHash, &blockNumber, &confirmedAt)
+	`, paymentId).Scan(&state, &invoiceID, &merchant, &amount, &nonce, &validAfter, &validBefore, &txHash, &blockNumber, &confirmedAt)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			http.Error(w, "order not found", http.StatusNotFound)
@@ -144,10 +149,14 @@ func (h *Handlers) GetOrder(w http.ResponseWriter, r *http.Request) {
 	}
 
 	resp := map[string]interface{}{
-		"paymentId": paymentId,
-		"state":     state,
-		"merchant":  merchant,
-		"amount":    amount,
+		"paymentId":   paymentId,
+		"invoiceId":   invoiceID,
+		"state":       state,
+		"merchant":    merchant,
+		"amount":      amount,
+		"nonce":       nonce,
+		"validAfter":  validAfter,
+		"validBefore": validBefore,
 	}
 	if txHash != "" {
 		resp["txHash"] = txHash

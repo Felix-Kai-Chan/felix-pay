@@ -17,14 +17,14 @@ import (
 )
 
 type Config struct {
-	RPCURL       string
-	ContractAddr string
-	ChainID      int64
-	PollInterval time.Duration
-	ReorgWindow  uint64
+	RPCURL        string
+	ContractAddr  string
+	ChainID       int64
+	PollInterval  time.Duration
+	ReorgWindow   uint64
 	FinalityDepth uint64
-	StartBlock   uint64
-	BatchSize    uint64
+	StartBlock    uint64
+	BatchSize     uint64
 }
 
 // Indexer 负责从链上拉取事件并落库。
@@ -230,6 +230,10 @@ func (i *Indexer) applyEvent(ctx context.Context, tx *sql.Tx, ev *chain.Event) e
 			VALUES ($1, $2, $3, $4, $5, $6)
 			ON CONFLICT (chain_id, batch_id) DO NOTHING
 		`, i.cfg.ChainID, ev.BatchID.Hex(), ev.TxHash.Hex(), ev.Total.Int64(), ev.Succeeded.Int64(), ev.BlockNumber)
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE payments SET batch_id = $1 WHERE chain_id = $2 AND tx_hash = $3`, ev.BatchID.Hex(), i.cfg.ChainID, ev.TxHash.Hex())
 		return err
 	default:
 		return fmt.Errorf("unknown event type %s", ev.Type)

@@ -45,6 +45,7 @@ CREATE TABLE IF NOT EXISTS payments (
     reason          TEXT,
     block_number    BIGINT NOT NULL,
     block_timestamp TIMESTAMPTZ NOT NULL,
+    batch_id        TEXT,
     PRIMARY KEY (chain_id, tx_hash, log_index)
 );
 
@@ -64,12 +65,29 @@ CREATE TABLE IF NOT EXISTS orders (
     payment_id   TEXT PRIMARY KEY,
     state        TEXT NOT NULL DEFAULT 'submitted'
                  CHECK (state IN ('submitted','confirmed','finalized','failed')),
+    invoice_id   TEXT NOT NULL DEFAULT '',
+    merchant     TEXT NOT NULL DEFAULT '',
+    amount       NUMERIC(78,0) NOT NULL DEFAULT 0,
+    valid_after  BIGINT NOT NULL DEFAULT 0,
+    valid_before BIGINT NOT NULL DEFAULT 0,
+    nonce        TEXT NOT NULL DEFAULT '',
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
     batch_id     TEXT,
     tx_hash      TEXT,
     block_number BIGINT,
     confirmed_at TIMESTAMPTZ,
     finalized_at TIMESTAMPTZ
 );
+
+-- 向已存在的本地数据库补齐 B4 字段，保持迁移幂等。
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS batch_id TEXT;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS invoice_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS merchant TEXT NOT NULL DEFAULT '';
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS amount NUMERIC(78,0) NOT NULL DEFAULT 0;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS valid_after BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS valid_before BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS nonce TEXT NOT NULL DEFAULT '';
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT now();
 `
 const advisoryLockKey int64 = 0x46656C6978506179 // "FelixPay"
 

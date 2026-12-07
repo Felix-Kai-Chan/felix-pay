@@ -45,7 +45,7 @@ func main() {
 		w.Header().Set("Content-Type", "application/json")
 		w.Write([]byte(`{"status":"ok"}`))
 	})
-	mux.Handle("/api/v1/", http.StripPrefix("/api/v1", apiMux))
+	mux.Handle("/", apiMux)
 
 	server := &http.Server{
 		Addr:         cfg.ListenAddr,
