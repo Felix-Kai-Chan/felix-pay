@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// Package main 后端入口：健康检查 + 支付 API。
 package main
 
 import (
@@ -10,20 +11,42 @@ import (
 	"syscall"
 	"time"
 
+
+	"felix-pay/backend/internal/api"
 	"felix-pay/backend/internal/config"
+	"felix-pay/backend/internal/db"
 )
 
 func main() {
+	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+
 	cfg := config.Load()
 
-	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	d, err := db.Open(logger, os.Getenv("DATABASE_URL"))
+	if err != nil {
+		logger.Error("open db", "err", err)
+		os.Exit(1)
+	}
+	defer d.Close()
+
+	if err := d.Migrate(context.Background()); err != nil {
+		logger.Error("migrate", "err", err)
+		os.Exit(1)
+	}
+
+	if addr := os.Getenv("CONTRACT_ADDR"); addr != "" {
+		api.SetContractAddr(addr)
+	}
+
+	handlers := api.NewHandlers(d, logger)
+	apiMux := api.Router(handlers)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
 		w.Write([]byte(`{"status":"ok"}`))
 	})
+	mux.Handle("/api/v1/", http.StripPrefix("/api/v1", apiMux))
 
 	server := &http.Server{
 		Addr:         cfg.ListenAddr,
