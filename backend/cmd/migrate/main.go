@@ -6,16 +6,14 @@ import (
 	"log/slog"
 	"os"
 
+	"felix-pay/backend/internal/config"
 	"felix-pay/backend/internal/db"
 )
 
 func main() {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 
-	dsn := os.Getenv("DATABASE_URL")
-	if dsn == "" {
-		dsn = "postgres://postgres@127.0.0.1:5432/felix_pay?sslmode=disable"
-	}
+	dsn := config.DatabaseURL()
 
 	d, err := db.Open(logger, dsn)
 	if err != nil {

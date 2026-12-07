@@ -13,6 +13,7 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 
 	"felix-pay/backend/internal/chain"
+	"felix-pay/backend/internal/config"
 	"felix-pay/backend/internal/db"
 	"felix-pay/backend/internal/indexer"
 )
@@ -25,10 +26,7 @@ func main() {
 		rpcURL = "http://127.0.0.1:8546"
 	}
 	contractAddr := common.HexToAddress(os.Getenv("CONTRACT_ADDR"))
-	dsn := os.Getenv("DATABASE_URL")
-	if dsn == "" {
-		dsn = "postgres://postgres@127.0.0.1:5432/felix_pay?sslmode=disable"
-	}
+	dsn := config.DatabaseURL()
 
 	d, err := db.Open(logger, dsn)
 	if err != nil {

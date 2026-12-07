@@ -26,7 +26,9 @@ func main() {
 		rpcURL = "http://127.0.0.1:8546"
 	}
 	contractAddr := common.HexToAddress(os.Getenv("CONTRACT_ADDR"))
-	tUSD8Addr := common.HexToAddress(os.Getenv("TUSD8_ADDRESS"))
+	tUSD8AddrStr := os.Getenv("TUSD8_ADDRESS")
+	tUSD8Addr := common.HexToAddress(tUSD8AddrStr)
+	logger.Info("env check", "TUSD8_ADDRESS", tUSD8AddrStr, "parsed", tUSD8Addr.Hex())
 	privateKeyHex := os.Getenv("RELAYER_PRIVATE_KEY")
 	if privateKeyHex == "" {
 		logger.Error("RELAYER_PRIVATE_KEY is required")

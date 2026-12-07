@@ -31,8 +31,8 @@ type Order struct {
 	V           uint8
 	R           common.Hash
 	S           common.Hash
-	PaymentID   common.Hash
-	InvoiceID   common.Hash
+	PaymentId  common.Hash
+	InvoiceId  common.Hash
 }
 
 // RelayRequest 是前端提交的批量支付请求。
@@ -170,13 +170,17 @@ func NewRelayer(client *ethclient.Client, privateKeyHex string, contractAddr, tU
 		return nil, fmt.Errorf("chain id: %w", err)
 	}
 	return &Relayer{
-		reader:  &Reader{client: client, contractAddr: contractAddr},
-		key:     key,
-		addr:    addr,
-		chainID: chainID,
-		logger:  logger,
+		reader:   &Reader{client: client, contractAddr: contractAddr},
+		key:      key,
+		addr:     addr,
+		chainID:  chainID,
+		tUSD8Addr: tUSD8Addr,
+		logger:   logger,
 	}, nil
 }
+
+// domainSeparatorTypeHash 是 EIP-712 域分隔符的类型哈希。
+var domainSeparatorTypeHash = crypto.Keccak256Hash([]byte("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)"))
 
 func (r *Relayer) ensureDomainSeparator(ctx context.Context) error {
 	if len(r.domainSep) > 0 {
@@ -184,15 +188,21 @@ func (r *Relayer) ensureDomainSeparator(ctx context.Context) error {
 	}
 	var err error
 	r.domainOnce.Do(func() {
-		data := crypto.Keccak256([]byte("DOMAIN_SEPARATOR()"))[:4]
-		var result []byte
-		result, err = r.reader.client.CallContract(ctx, ethereum.CallMsg{To: &r.tUSD8Addr, Data: data}, nil)
-		if err == nil && len(result) != 32 {
-			err = fmt.Errorf("invalid domain separator length: %d", len(result))
+		// 直接计算 DOMAIN_SEPARATOR()，避免依赖链上合约返回值。
+		nameHash := crypto.Keccak256Hash([]byte("tUSD8"))
+		versionHash := crypto.Keccak256Hash([]byte("2"))
+		chainID, chainErr := r.reader.client.ChainID(ctx)
+		if chainErr != nil {
+			err = chainErr
+			return
 		}
-		if err == nil {
-			r.domainSep = result
-		}
+		// 手动构造 domain separator encoding（与 Solidity abi.encode 一致）
+		encoded := append(domainSeparatorTypeHash[:], nameHash[:]...)
+		encoded = append(encoded, versionHash[:]...)
+		encoded = append(encoded, common.LeftPadBytes(chainID.Bytes(), 32)...)
+		encoded = append(encoded, common.LeftPadBytes(r.tUSD8Addr.Bytes(), 32)...)
+		r.domainSep = crypto.Keccak256Hash(encoded).Bytes()
+		r.logger.Info("domain separator computed", "chainID", chainID.String(), "tUSD8", r.tUSD8Addr.Hex(), "domainSep", crypto.Keccak256Hash(encoded).Hex())
 	})
 	return err
 }
@@ -252,6 +262,9 @@ func (r *Relayer) verifySignature(ctx context.Context, order Order) error {
 		return fmt.Errorf("pack struct: %w", err)
 	}
 	digest := crypto.Keccak256Hash(append(append([]byte("\x19\x01"), r.domainSep...), crypto.Keccak256Hash(encoded).Bytes()...))
+	fmt.Fprintf(os.Stderr, "[RELAYER DEBUG] domainSep=%x\n", r.domainSep)
+	fmt.Fprintf(os.Stderr, "[RELAYER DEBUG] encoded=%x\n", encoded)
+	fmt.Fprintf(os.Stderr, "[RELAYER DEBUG] digest=%s\n", digest.Hex())
 	sig := make([]byte, 65)
 	copy(sig[:32], order.R.Bytes())
 	copy(sig[32:64], order.S.Bytes())
@@ -312,7 +325,7 @@ func (r *Relayer) Relay(ctx context.Context, req RelayRequest) (*RelayResponse, 
 		if o.Merchant == (common.Address{}) {
 			return nil, fmt.Errorf("order %d: merchant is zero address", i)
 		}
-		if o.Nonce != invoiceNonce(r.reader.contractAddr, o.InvoiceID) {
+		if o.Nonce != invoiceNonce(r.reader.contractAddr, o.InvoiceId) {
 			return nil, fmt.Errorf("order %d: nonce not bound to invoiceId", i)
 		}
 		if err := r.verifySignature(ctx, o); err != nil {
@@ -320,7 +333,7 @@ func (r *Relayer) Relay(ctx context.Context, req RelayRequest) (*RelayResponse, 
 		}
 	}
 
-	// 构造 calldata
+	// 构造 calldata（orders 已经是具有正确 Go 类型的结构体，可直接 abi.Pack）
 	data, err := paymentABI.Pack("payBatch", batchID, orders)
 	if err != nil {
 		return nil, fmt.Errorf("pack calldata: %w", err)
@@ -431,13 +444,13 @@ func parseOrder(oj OrderJSON) (Order, error) {
 	if paymentID == (common.Hash{}) {
 		return o, fmt.Errorf("invalid paymentId")
 	}
-	o.PaymentID = paymentID
+	o.PaymentId = paymentID
 
 	invoiceID := common.HexToHash(oj.InvoiceID)
 	if invoiceID == (common.Hash{}) {
 		return o, fmt.Errorf("invalid invoiceId")
 	}
-	o.InvoiceID = invoiceID
+	o.InvoiceId = invoiceID
 
 	return o, nil
 }

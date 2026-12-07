@@ -21,7 +21,7 @@ func main() {
 
 	cfg := config.Load()
 
-	d, err := db.Open(logger, os.Getenv("DATABASE_URL"))
+	d, err := db.Open(logger, config.DatabaseURL())
 	if err != nil {
 		logger.Error("open db", "err", err)
 		os.Exit(1)
