@@ -1,6 +1,7 @@
 'use client'
 
 import * as React from 'react'
+import { CHAIN_LABEL } from '@/lib/api'
 import { usePathname } from 'next/navigation'
 import Link from 'next/link'
 import {
@@ -25,6 +26,8 @@ interface SidebarProps {
 
 export function Sidebar({ className }: SidebarProps) {
   const pathname = usePathname()
+  const [mounted, setMounted] = React.useState(false)
+  React.useEffect(() => setMounted(true), [])
 
   return (
     <aside
@@ -42,7 +45,7 @@ export function Sidebar({ className }: SidebarProps) {
 
       <nav className="flex-1 px-4 space-y-1">
         {navigation.map((item) => {
-          const isActive = pathname === item.href || pathname.startsWith(item.href + '/')
+          const isActive = mounted && (pathname === item.href || pathname.startsWith(item.href + '/'))
           return (
             <Link
               key={item.name}
@@ -64,7 +67,7 @@ export function Sidebar({ className }: SidebarProps) {
       <div className="p-6 border-t border-input">
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           <CheckCircle2 className="w-3 h-3 text-green-500" />
-          <span>Aevum Testnet</span>
+          <span>{CHAIN_LABEL}</span>
         </div>
       </div>
     </aside>

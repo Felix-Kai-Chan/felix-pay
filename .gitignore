@@ -71,3 +71,10 @@ forge-cache/
 *.log
 logs/
 tmp/
+
+# 后端编译产物
+backend/e2e
+backend/indexer
+backend/relayer
+backend/server
+backend/migrate

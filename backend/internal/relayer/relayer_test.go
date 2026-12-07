@@ -94,17 +94,17 @@ func TestVerifySignatureRecovery(t *testing.T) {
 		domainSep: fakeDomainSep.Bytes(),
 	}
 	order := Order{
-		Payer:      payer,
-		Merchant:   merchant,
-		Value:      value,
-		ValidAfter: validAfter,
+		Payer:       payer,
+		Merchant:    merchant,
+		Value:       value,
+		ValidAfter:  validAfter,
 		ValidBefore: validBefore,
-		Nonce:      nonce,
-		V:          sig[64] + 27,
-		R:          common.BytesToHash(sig[:32]),
-		S:          common.BytesToHash(sig[32:64]),
-		PaymentID:  common.HexToHash("0x1"),
-		InvoiceID:  nonce,
+		Nonce:       nonce,
+		V:           sig[64] + 27,
+		R:           common.BytesToHash(sig[:32]),
+		S:           common.BytesToHash(sig[32:64]),
+		PaymentId:   common.HexToHash("0x1"),
+		InvoiceId:   nonce,
 	}
 
 	if err := relayer.verifySignature(nil, order); err != nil {

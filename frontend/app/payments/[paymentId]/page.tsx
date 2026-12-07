@@ -9,7 +9,7 @@ import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ErrorState } from '@/components/ui/error-state'
-import { getOrder, type OrderResponse } from '@/lib/api'
+import { EXPLORER_URL, getOrder, type OrderResponse } from '@/lib/api'
 import { formatAmount, getStatusColor, getStatusLabel } from '@/lib/utils'
 
 export default function PaymentDetailPage() {
@@ -41,7 +41,7 @@ export default function PaymentDetailPage() {
     return <ErrorState title="无法加载支付详情" description={error || '未找到支付'} onRetry={() => window.location.reload()} />
   }
 
-  const txUrl = payment.txHash ? `https://explorer-test.qday.info/tx/${payment.txHash}` : undefined
+  const txUrl = payment.txHash && EXPLORER_URL ? `${EXPLORER_URL}/tx/${payment.txHash}` : undefined
   const copy = (text: string) => navigator.clipboard.writeText(text)
 
   return (
@@ -54,8 +54,8 @@ export default function PaymentDetailPage() {
         <CardHeader>
           <div className="flex items-center justify-between gap-4">
             <CardTitle className="flex items-center gap-2">
-              {payment.state === 'failed' ? <XCircle className="h-5 w-5 text-red-600" /> : payment.state === 'finalized' ? <CheckCircle2 className="h-5 w-5 text-green-600" /> : <Clock className="h-5 w-5 text-amber-600" />}
-              {payment.state === 'failed' ? '支付失败' : payment.state === 'finalized' ? '支付已最终确认' : '支付处理中'}
+              {payment.state === 'failed' ? <XCircle className="h-5 w-5 text-red-600" /> : payment.state === 'finalized' || payment.state === 'confirmed' ? <CheckCircle2 className="h-5 w-5 text-green-600" /> : <Clock className="h-5 w-5 text-amber-600" />}
+              {payment.state === 'failed' ? '支付失败' : payment.state === 'finalized' ? '支付已最终确认' : payment.state === 'confirmed' ? '支付已确认' : '支付处理中'}
             </CardTitle>
             <Badge variant={getStatusColor(payment.state) as never}>{getStatusLabel(payment.state)}</Badge>
           </div>
@@ -66,8 +66,8 @@ export default function PaymentDetailPage() {
             <p className="mt-1 text-3xl font-semibold tabular-nums">{formatAmount(payment.amount)} <span className="text-base font-medium text-muted-foreground">tUSD8</span></p>
           </div>
           <Detail label="Payment ID" value={payment.paymentId} mono onCopy={() => copy(payment.paymentId)} />
-          <Detail label="Invoice ID" value="后端状态接口暂未返回" />
-          <Detail label="付款地址" value="后端状态接口暂未返回" />
+          <Detail label="Invoice ID" value={payment.invoiceId || "—"} mono={Boolean(payment.invoiceId)} />
+          <Detail label="付款地址" value="Indexer 当前未在 orders API 暴露 payer" />
           <Detail label="收款地址" value={payment.merchant} mono onCopy={() => copy(payment.merchant)} />
           <Detail label="交易哈希" value={payment.txHash || '等待 relayer 提交交易'} mono onCopy={payment.txHash ? () => copy(payment.txHash!) : undefined} />
           <Detail label="区块高度" value={payment.blockNumber?.toString() || '待确认'} />

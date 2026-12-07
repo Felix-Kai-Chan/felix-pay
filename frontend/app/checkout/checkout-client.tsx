@@ -5,8 +5,8 @@ import { useSearchParams } from 'next/navigation'
 import { useAccount, useChainId, useSwitchChain, useSignTypedData } from 'wagmi'
 import { parseSignature } from 'viem'
 import { ArrowRight, CheckCircle2, Copy, Loader2, Lock, Wallet, XCircle } from 'lucide-react'
-import { aevumTestnet } from '@/lib/wagmi'
-import { TUSD8_ADDRESS, getOrder, relayPayment } from '@/lib/api'
+import { activeChain } from '@/lib/wagmi'
+import { EXPLORER_URL, TUSD8_ADDRESS, getOrder, relayPayment } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -44,11 +44,15 @@ export default function CheckoutClient() {
   const [state, setState] = useState<string>('submitted')
   const [merchant, setMerchant] = useState<`0x${string}` | null>(qMerchant)
   const [amount, setAmount] = useState<string | null>(qAmount)
+  const [invoiceId, setInvoiceId] = useState<`0x${string}` | null>(qInvoiceId)
+  const [nonce, setNonce] = useState<`0x${string}` | null>(qNonce)
+  const [validAfter, setValidAfter] = useState(qValidAfter)
+  const [validBefore, setValidBefore] = useState(qValidBefore)
   const [phase, setPhase] = useState<Phase>('idle')
   const [error, setError] = useState<string | null>(null)
   const [txHash, setTxHash] = useState<`0x${string}` | null>(null)
 
-  const signingReady = Boolean(qInvoiceId && qNonce && qValidAfter && qValidBefore)
+  const signingReady = Boolean(invoiceId && nonce && validAfter && validBefore)
 
   useEffect(() => {
     if (!paymentId) {
@@ -63,6 +67,10 @@ export default function CheckoutClient() {
         setState(res.state)
         if (res.merchant) setMerchant(res.merchant)
         if (res.amount) setAmount(res.amount)
+        if (res.invoiceId) setInvoiceId(res.invoiceId)
+        if (res.nonce) setNonce(res.nonce)
+        setValidAfter(String(res.validAfter))
+        setValidBefore(String(res.validBefore))
       } catch (e) {
         if (active) setError(e instanceof Error ? e.message : '加载订单失败')
       } finally {
@@ -74,16 +82,16 @@ export default function CheckoutClient() {
     }
   }, [paymentId])
 
-  const onChain = chainId === aevumTestnet.id
+  const onChain = chainId === activeChain.id
 
   const pay = useCallback(async () => {
-    if (!paymentId || !address || !merchant || !qInvoiceId || !qNonce || !qValidAfter || !qValidBefore || !qValidBefore) {
+    if (!paymentId || !address || !merchant || !invoiceId || !nonce || !validAfter || !validBefore) {
       return
     }
     setError(null)
     try {
       if (!onChain) {
-        await switchChainAsync({ chainId: aevumTestnet.id })
+        await switchChainAsync({ chainId: activeChain.id })
       }
 
       setPhase('signing')
@@ -93,7 +101,7 @@ export default function CheckoutClient() {
         domain: {
           name: 'tUSD8',
           version: '2',
-          chainId: aevumTestnet.id,
+          chainId: activeChain.id,
           verifyingContract: TUSD8_ADDRESS,
         },
         types: EIP712_TYPES,
@@ -102,9 +110,9 @@ export default function CheckoutClient() {
           from: address,
           to: merchant,
           value,
-          validAfter: BigInt(qValidAfter),
-          validBefore: BigInt(qValidBefore),
-          nonce: qNonce,
+          validAfter: BigInt(validAfter),
+          validBefore: BigInt(validBefore),
+          nonce,
         },
       })
 
@@ -118,14 +126,14 @@ export default function CheckoutClient() {
             payer: address,
             merchant,
             value: value.toString(),
-            validAfter: Number(qValidAfter),
-            validBefore: Number(qValidBefore),
-            nonce: qNonce,
+            validAfter,
+            validBefore,
+            nonce,
             v: Number(v),
             r,
             s,
             paymentId,
-            invoiceId: qInvoiceId,
+            invoiceId,
           },
         ],
       })
@@ -135,7 +143,7 @@ export default function CheckoutClient() {
       setError(e instanceof Error ? e.message : '签名或支付失败')
       setPhase('error')
     }
-  }, [address, amount, merchant, onChain, paymentId, qInvoiceId, qNonce, qValidAfter, qValidBefore, signTypedDataAsync, switchChainAsync])
+  }, [address, amount, merchant, onChain, paymentId, invoiceId, nonce, validAfter, validBefore, signTypedDataAsync, switchChainAsync])
 
   const copy = (text: string) => void navigator.clipboard.writeText(text)
 
@@ -206,11 +214,11 @@ export default function CheckoutClient() {
             )}
           </Step>
 
-          <Step done={onChain} icon={<Lock className="h-4 w-4" />} title="网络：Aevum Testnet">
+          <Step done={onChain} icon={<Lock className="h-4 w-4" />} title={`网络：${activeChain.name}`}>
             {onChain ? (
               <span className="text-xs text-muted-foreground">已连接正确网络</span>
             ) : (
-              <Button size="sm" variant="outline" onClick={() => void switchChainAsync({ chainId: aevumTestnet.id })}>
+              <Button size="sm" variant="outline" onClick={() => void switchChainAsync({ chainId: activeChain.id })}>
                 切换网络
               </Button>
             )}
@@ -254,8 +262,8 @@ export default function CheckoutClient() {
               </Button>
             </div>
             <a
-              className="inline-flex items-center gap-1 text-sm font-medium text-indigo-700 hover:underline"
-              href={`https://explorer-test.qday.info/tx/${txHash}`}
+              className={EXPLORER_URL ? 'inline-flex items-center gap-1 text-sm font-medium text-indigo-700 hover:underline' : 'hidden'}
+              href={EXPLORER_URL ? `${EXPLORER_URL}/tx/${txHash}` : '#'}
               target="_blank"
               rel="noreferrer"
             >

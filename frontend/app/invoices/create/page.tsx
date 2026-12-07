@@ -16,6 +16,7 @@ import {
 } from '@/components/ui/card'
 import { createOrder } from '@/lib/api'
 import type { Address, Hex } from 'viem'
+import { keccak256, stringToBytes } from 'viem'
 
 interface CreateInvoiceForm {
   merchant: string
@@ -58,7 +59,7 @@ export default function CreateInvoicePage() {
       const res = await createOrder({
         merchant: form.merchant as Address,
         amount: toSmallestUnit(form.amount),
-        invoiceId: form.invoiceId ? form.invoiceId as Hex : undefined,
+        invoiceId: keccak256(stringToBytes(form.invoiceId?.trim() || `invoice-${Date.now()}`)),
         validAfter: form.validAfter || undefined,
         validBefore: form.validBefore || undefined,
       })
@@ -81,7 +82,7 @@ export default function CreateInvoicePage() {
   }
 
   if (created) {
-    const checkoutUrl = `${window.location.origin}/checkout?paymentId=${created.paymentId}&invoiceId=${created.invoiceId}&nonce=${created.nonce}&validAfter=${created.validAfter}&validBefore=${created.validBefore}&merchant=${form.merchant}&amount=${form.amount}`
+    const checkoutUrl = `${window.location.origin}/checkout?paymentId=${created.paymentId}&invoiceId=${created.invoiceId}&nonce=${created.nonce}&validAfter=${created.validAfter}&validBefore=${created.validBefore}&merchant=${form.merchant}&amount=${toSmallestUnit(form.amount)}`
     return (
       <div className="max-w-2xl mx-auto">
         <Card>
@@ -138,7 +139,7 @@ export default function CreateInvoicePage() {
             </div>
           </CardContent>
           <CardFooter>
-            <Button onClick={() => router.push(`/checkout?paymentId=${created.paymentId}`)}>
+            <Button onClick={() => router.push(`/checkout?paymentId=${created.paymentId}&invoiceId=${created.invoiceId}&nonce=${created.nonce}&validAfter=${created.validAfter}&validBefore=${created.validBefore}&merchant=${form.merchant}&amount=${toSmallestUnit(form.amount)}`)}>
               前往付款页面
             </Button>
           </CardFooter>

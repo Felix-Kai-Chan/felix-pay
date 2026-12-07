@@ -14,6 +14,7 @@ import (
 	"felix-pay/backend/internal/api"
 	"felix-pay/backend/internal/config"
 	"felix-pay/backend/internal/db"
+	"felix-pay/backend/internal/httpx"
 )
 
 func main() {
@@ -49,7 +50,7 @@ func main() {
 
 	server := &http.Server{
 		Addr:         cfg.ListenAddr,
-		Handler:      mux,
+		Handler:      httpx.WithCORS(mux),
 		ReadTimeout:  cfg.ReadTimeout,
 		WriteTimeout: cfg.WriteTimeout,
 	}

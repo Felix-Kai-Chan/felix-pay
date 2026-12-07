@@ -133,21 +133,22 @@ func (i *Indexer) tick(ctx context.Context, cursor *uint64) error {
 	if err != nil {
 		return fmt.Errorf("latest block: %w", err)
 	}
-	if *cursor >= latest {
-		if *cursor > latest {
-			// 链被重置（本地 Anvil 反复重启的常见场景）：游标已超过当前链高度，
-			// 把游标回退到最新块，从新链起始块重新扫描。
-			i.logger.Warn("cursor ahead of latest block, resetting cursor", "cursor", *cursor, "latest", latest)
-			if _, err := i.db.ExecContext(ctx, `UPDATE indexer_cursor SET block_number = 0 WHERE id = 1`); err != nil {
-				return fmt.Errorf("reset cursor: %w", err)
-			}
-			*cursor = 0
-			if i.cfg.StartBlock > 0 {
-				*cursor = i.cfg.StartBlock - 1
-			}
+	if *cursor > latest {
+		// 链被重置（本地 Anvil 反复重启的常见场景）：游标已超过当前链高度，
+		// 把游标归零，从新链起始块重新扫描。
+		i.logger.Warn("cursor ahead of latest block, resetting cursor", "cursor", *cursor, "latest", latest)
+		if _, err := i.db.ExecContext(ctx, `UPDATE indexer_cursor SET block_number = 0 WHERE id = 1`); err != nil {
+			return fmt.Errorf("reset cursor: %w", err)
 		}
-		// cursor 已经等于或小于 latest，继续往下扫描（从 cursor+1 开始）
-		// 若刚重置为 0，则从 block 1 开始；若 cursor == latest，则从 latest+1 开始（无新块，下次 tick 再看）
+		*cursor = 0
+		if i.cfg.StartBlock > 0 {
+			*cursor = i.cfg.StartBlock - 1
+		}
+	}
+
+	// 重置后仍可能没有可扫的块（例如链高度为 0），此时不应构造反向区间。
+	if *cursor >= latest {
+		return nil
 	}
 
 	if err := i.checkReorg(ctx, latest); err != nil {

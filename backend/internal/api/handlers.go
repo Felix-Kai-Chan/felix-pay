@@ -131,8 +131,9 @@ func (h *Handlers) GetOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var state, invoiceID, merchant, amount, nonce, txHash string
+	var state, invoiceID, merchant, amount, nonce string
 	var validAfter, validBefore int64
+	var txHash sql.NullString
 	var blockNumber sql.NullInt64
 	var confirmedAt sql.NullTime
 	err := h.d.QueryRowContext(r.Context(), `
@@ -158,8 +159,8 @@ func (h *Handlers) GetOrder(w http.ResponseWriter, r *http.Request) {
 		"validAfter":  validAfter,
 		"validBefore": validBefore,
 	}
-	if txHash != "" {
-		resp["txHash"] = txHash
+	if txHash.Valid && txHash.String != "" {
+		resp["txHash"] = txHash.String
 	}
 	if blockNumber.Valid {
 		resp["blockNumber"] = blockNumber.Int64
@@ -223,15 +224,16 @@ func (h *Handlers) ExportPayments(w http.ResponseWriter, r *http.Request) {
 	cw := csv.NewWriter(w)
 	cw.Write([]string{"payment_id", "invoice_id", "payer", "merchant", "value", "status", "reason", "block_number", "block_timestamp"})
 	for rows.Next() {
-		var pid, inv, payer, merchant, status, reason string
-		var value *big.Int
+		var pid, inv, payer, status string
+		var merchant, value, reason sql.NullString
 		var blockNumber sql.NullInt64
 		var blockTs sql.NullTime
 		if err := rows.Scan(&pid, &inv, &payer, &merchant, &value, &status, &reason, &blockNumber, &blockTs); err != nil {
+			getLogger(r).Error("scan payments", "err", err)
 			http.Error(w, "scan failed", http.StatusInternalServerError)
 			return
 		}
-		row := []string{pid, inv, payer, merchant, value.String(), status, reason}
+		row := []string{pid, inv, payer, merchant.String, value.String, status, reason.String}
 		if blockNumber.Valid {
 			row = append(row, fmt.Sprintf("%d", blockNumber.Int64))
 		} else {

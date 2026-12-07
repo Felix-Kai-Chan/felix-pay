@@ -31,8 +31,8 @@ type Order struct {
 	V           uint8
 	R           common.Hash
 	S           common.Hash
-	PaymentId  common.Hash
-	InvoiceId  common.Hash
+	PaymentId   common.Hash
+	InvoiceId   common.Hash
 }
 
 // RelayRequest 是前端提交的批量支付请求。
@@ -170,12 +170,12 @@ func NewRelayer(client *ethclient.Client, privateKeyHex string, contractAddr, tU
 		return nil, fmt.Errorf("chain id: %w", err)
 	}
 	return &Relayer{
-		reader:   &Reader{client: client, contractAddr: contractAddr},
-		key:      key,
-		addr:     addr,
-		chainID:  chainID,
+		reader:    &Reader{client: client, contractAddr: contractAddr},
+		key:       key,
+		addr:      addr,
+		chainID:   chainID,
 		tUSD8Addr: tUSD8Addr,
-		logger:   logger,
+		logger:    logger,
 	}, nil
 }
 
@@ -262,9 +262,6 @@ func (r *Relayer) verifySignature(ctx context.Context, order Order) error {
 		return fmt.Errorf("pack struct: %w", err)
 	}
 	digest := crypto.Keccak256Hash(append(append([]byte("\x19\x01"), r.domainSep...), crypto.Keccak256Hash(encoded).Bytes()...))
-	fmt.Fprintf(os.Stderr, "[RELAYER DEBUG] domainSep=%x\n", r.domainSep)
-	fmt.Fprintf(os.Stderr, "[RELAYER DEBUG] encoded=%x\n", encoded)
-	fmt.Fprintf(os.Stderr, "[RELAYER DEBUG] digest=%s\n", digest.Hex())
 	sig := make([]byte, 65)
 	copy(sig[:32], order.R.Bytes())
 	copy(sig[32:64], order.S.Bytes())

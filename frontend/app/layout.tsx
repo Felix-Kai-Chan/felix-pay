@@ -4,6 +4,7 @@ import { Inter } from 'next/font/google'
 import { Providers } from '@/components/providers'
 import { Sidebar } from '@/components/nav/sidebar'
 import { ConnectButton } from '@/components/wallet/connect-button'
+import { CHAIN_LABEL } from '@/lib/api'
 import '@/app/globals.css'
 
 const inter = Inter({ subsets: ['latin'], variable: '--font-inter' })
@@ -28,7 +29,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
                 </div>
                 <div className="flex-1" />
                 <div className="hidden items-center gap-2 text-xs text-muted-foreground sm:flex">
-                  <span className="h-2 w-2 rounded-full bg-green-500" /> Aevum Testnet
+                  <span className="h-2 w-2 rounded-full bg-green-500" /> {CHAIN_LABEL}
                 </div>
                 <ConnectButton />
               </header>

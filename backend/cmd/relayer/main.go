@@ -15,6 +15,7 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/ethclient"
 
+	"felix-pay/backend/internal/httpx"
 	"felix-pay/backend/internal/relayer"
 )
 
@@ -75,7 +76,7 @@ func main() {
 
 	server := &http.Server{
 		Addr:         ":8081",
-		Handler:      mux,
+		Handler:      httpx.WithCORS(mux),
 		ReadTimeout:  10 * time.Second,
 		WriteTimeout: 30 * time.Second,
 	}
