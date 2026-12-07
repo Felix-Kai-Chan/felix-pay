@@ -1,0 +1,99 @@
+// SPDX-License-Identifier: MIT
+// Package main relayer 入口：接收前端签名订单，组装 payBatch 并广播。
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/ethclient"
+
+	"felix-pay/backend/internal/relayer"
+)
+
+func main() {
+	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+
+	rpcURL := os.Getenv("RPC_URL")
+	if rpcURL == "" {
+		rpcURL = "http://127.0.0.1:8546"
+	}
+	contractAddr := common.HexToAddress(os.Getenv("CONTRACT_ADDR"))
+	tUSD8Addr := common.HexToAddress(os.Getenv("TUSD8_ADDRESS"))
+	privateKeyHex := os.Getenv("RELAYER_PRIVATE_KEY")
+	if privateKeyHex == "" {
+		logger.Error("RELAYER_PRIVATE_KEY is required")
+		os.Exit(1)
+	}
+
+	client, err := ethclient.DialContext(context.Background(), rpcURL)
+	if err != nil {
+		logger.Error("dial rpc", "err", err)
+		os.Exit(1)
+	}
+	defer client.Close()
+
+	rl, err := relayer.NewRelayer(client, privateKeyHex, contractAddr, tUSD8Addr, logger)
+	if err != nil {
+		logger.Error("new relayer", "err", err)
+		os.Exit(1)
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"status":"ok"}`))
+	})
+	mux.HandleFunc("/relay", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		var req relayer.RelayRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		resp, err := rl.Relay(r.Context(), req)
+		if err != nil {
+			logger.Error("relay", "err", err)
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"txHash":"` + resp.TxHash + `","status":"` + resp.Status + `"}`))
+	})
+
+	server := &http.Server{
+		Addr:         ":8081",
+		Handler:      mux,
+		ReadTimeout:  10 * time.Second,
+		WriteTimeout: 30 * time.Second,
+	}
+
+	go func() {
+		logger.Info("relayer starting", "addr", ":8081")
+		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			logger.Error("relayer stopped", "err", err)
+			os.Exit(1)
+		}
+	}()
+
+	quit := make(chan os.Signal, 1)
+	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
+	<-quit
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := server.Shutdown(ctx); err != nil {
+		logger.Error("relayer shutdown failed", "err", err)
+	}
+	logger.Info("relayer stopped")
+}
