@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: MIT
+.PHONY: run build test
+
+run:
+	go run ./cmd/server
+
+build:
+	go build -o .bin/server ./cmd/server
+
+test:
+	go test ./...
+
+.DEFAULT_GOAL := run

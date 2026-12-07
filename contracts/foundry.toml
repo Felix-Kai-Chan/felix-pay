@@ -3,4 +3,9 @@ src = "src"
 out = "out"
 libs = ["lib"]
 
+# 部署目标链。URL 从环境变量读取，避免把带 key 的地址提交进仓库：
+#   forge script script/Deploy.s.sol:DeployPayment --rpc-url aevum --broadcast
+[rpc_endpoints]
+aevum = "${AEVUM_RPC_URL}"
+
 # See more config options https://github.com/foundry-rs/foundry/blob/master/crates/config/README.md#all-options
