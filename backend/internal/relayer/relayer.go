@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math/big"
+	"os"
 	"strings"
 	"sync"
 
@@ -332,7 +333,14 @@ func (r *Relayer) Relay(ctx context.Context, req RelayRequest) (*RelayResponse, 
 	nonce := r.allocateNonce()
 	gasPrice, err := r.reader.client.SuggestGasPrice(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("gas price: %w", err)
+		gasPrice = big.NewInt(1e9) // fallback 1 gwei
+		r.logger.Warn("suggest gas price failed, using fallback", "err", err)
+	} else if maxGasPriceStr := os.Getenv("MAX_GAS_PRICE"); maxGasPriceStr != "" {
+		maxGasPrice, ok := new(big.Int).SetString(maxGasPriceStr, 10)
+		if ok && gasPrice.Cmp(maxGasPrice) > 0 {
+			gasPrice = maxGasPrice
+			r.logger.Warn("gas price capped by MAX_GAS_PRICE", "capped", gasPrice.String())
+		}
 	}
 	gasLimit, err := r.reader.client.EstimateGas(ctx, ethereum.CallMsg{
 		From: r.addr,
@@ -340,7 +348,8 @@ func (r *Relayer) Relay(ctx context.Context, req RelayRequest) (*RelayResponse, 
 		Data: data,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("estimate gas: %w", err)
+		gasLimit = uint64(len(orders)) * 100000 // fallback per-order gas
+		r.logger.Warn("estimate gas failed, using fallback", "err", err, "gasLimit", gasLimit)
 	}
 	// 留点余量
 	gasLimit = gasLimit * 6 / 5
