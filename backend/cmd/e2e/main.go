@@ -117,12 +117,13 @@ func main() {
 
 	// Step 1: Create order via API
 	fmt.Println("\n=== Step 1: Create order via API ===")
+	now := time.Now().Unix()
 	req := CreateOrderReq{
 		Merchant:    payer.Hex(),
 		Amount:      "1000000",
 		InvoiceId:   "0x1111111111111111111111111111111111111111111111111111111111111111",
-		ValidAfter:  "1700000000",
-		ValidBefore: "1700003600",
+		ValidAfter:  fmt.Sprintf("%d", now-100),
+		ValidBefore: fmt.Sprintf("%d", now+3600),
 	}
 	body, err := httpPost(apiURL+"/api/v1/orders", req)
 	if err != nil {

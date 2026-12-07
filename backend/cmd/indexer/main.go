@@ -46,10 +46,17 @@ func main() {
 		os.Exit(1)
 	}
 
+	actualChainID, err := reader.ChainID(context.Background())
+	if err != nil {
+		logger.Error("read chain id", "err", err)
+		os.Exit(1)
+	}
+	logger.Info("chain id confirmed", "chain_id", actualChainID.Int64())
+
 	idx := indexer.NewIndexer(d, reader, indexer.Config{
 		RPCURL:        rpcURL,
 		ContractAddr:  contractAddr.Hex(),
-		ChainID:       44005,
+		ChainID:       actualChainID.Int64(),
 		PollInterval:  5 * time.Second,
 		ReorgWindow:   64,
 		FinalityDepth: 12,

@@ -101,6 +101,11 @@ func (r *Reader) BlockHash(ctx context.Context, number uint64) (common.Hash, err
 	return blk.Hash(), nil
 }
 
+// ChainID 返回当前链的 chain ID，用于校验配置是否与链一致。
+func (r *Reader) ChainID(ctx context.Context) (*big.Int, error) {
+	return r.client.ChainID(ctx)
+}
+
 // FilterLogs 在 [fromBlock, toBlock] 范围内拉取合约的三类事件日志。
 func (r *Reader) FilterLogs(ctx context.Context, fromBlock, toBlock uint64) ([]types.Log, error) {
 	sigs := make([]common.Hash, 0, len(logSigHash))
@@ -128,10 +133,10 @@ func (r *Reader) ParseLog(log types.Log) (*Event, error) {
 	}
 
 	ev := &Event{
-		Type:         EventType(name),
-		BlockNumber:  log.BlockNumber,
-		TxHash:       log.TxHash,
-		LogIndex:     log.Index,
+		Type:        EventType(name),
+		BlockNumber: log.BlockNumber,
+		TxHash:      log.TxHash,
+		LogIndex:    log.Index,
 	}
 
 	switch name {

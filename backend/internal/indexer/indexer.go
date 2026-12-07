@@ -62,6 +62,21 @@ func (i *Indexer) Run(ctx context.Context) error {
 		cursor = i.cfg.StartBlock - 1
 	}
 
+	// 检测链是否被重置（本地 Anvil 反复重启的常见场景）：
+	// 若数据库里已记录的某个块 hash 与当前链不一致，说明是全新链，
+	// 需要重置游标与部分状态，否则 cursor > latest 会导致索引器永不动。
+	if err := i.detectChainReset(ctx); err != nil {
+		return fmt.Errorf("detect chain reset: %w", err)
+	}
+	// 链重置后游标已被清零，重新读取
+	cursor, err = i.getCursor(ctx)
+	if err != nil {
+		return fmt.Errorf("get cursor after reset: %w", err)
+	}
+	if cursor == 0 && i.cfg.StartBlock > 0 {
+		cursor = i.cfg.StartBlock - 1
+	}
+
 	i.logger.Info("indexer started", "cursor", cursor, "chain_id", i.cfg.ChainID)
 
 	ticker := time.NewTicker(i.cfg.PollInterval)
@@ -119,7 +134,20 @@ func (i *Indexer) tick(ctx context.Context, cursor *uint64) error {
 		return fmt.Errorf("latest block: %w", err)
 	}
 	if *cursor >= latest {
-		return nil
+		if *cursor > latest {
+			// 链被重置（本地 Anvil 反复重启的常见场景）：游标已超过当前链高度，
+			// 把游标回退到最新块，从新链起始块重新扫描。
+			i.logger.Warn("cursor ahead of latest block, resetting cursor", "cursor", *cursor, "latest", latest)
+			if _, err := i.db.ExecContext(ctx, `UPDATE indexer_cursor SET block_number = 0 WHERE id = 1`); err != nil {
+				return fmt.Errorf("reset cursor: %w", err)
+			}
+			*cursor = 0
+			if i.cfg.StartBlock > 0 {
+				*cursor = i.cfg.StartBlock - 1
+			}
+		}
+		// cursor 已经等于或小于 latest，继续往下扫描（从 cursor+1 开始）
+		// 若刚重置为 0，则从 block 1 开始；若 cursor == latest，则从 latest+1 开始（无新块，下次 tick 再看）
 	}
 
 	if err := i.checkReorg(ctx, latest); err != nil {
@@ -261,8 +289,10 @@ func (i *Indexer) checkReorg(ctx context.Context, latest uint64) error {
 	if i.cfg.ReorgWindow == 0 {
 		return nil
 	}
-	start := latest - i.cfg.ReorgWindow
-	if start < 1 {
+	var start uint64
+	if latest > i.cfg.ReorgWindow {
+		start = latest - i.cfg.ReorgWindow
+	} else {
 		start = 1
 	}
 	for blk := start; blk <= latest; blk++ {
@@ -302,4 +332,58 @@ func (i *Indexer) rollback(ctx context.Context, fromBlock uint64) error {
 	}
 	_, err := i.db.ExecContext(ctx, `UPDATE indexer_cursor SET block_number = $1 WHERE id = 1`, fromBlock-1)
 	return err
+}
+
+// detectChainReset 检测链是否被重置（本地 Anvil 反复重启的常见场景）。
+// 若数据库中已记录的最早块 hash 与当前链不一致，说明是全新链，
+// 需要重置游标与相关状态，否则索引器会因 cursor > latest 而永久不动。
+func (i *Indexer) detectChainReset(ctx context.Context) error {
+	var number uint64
+	var dbHash string
+	err := i.db.QueryRowContext(ctx, `SELECT number, hash FROM blocks WHERE chain_id = $1 ORDER BY number ASC LIMIT 1`, i.cfg.ChainID).Scan(&number, &dbHash)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil // 没有历史数据，无需检测
+		}
+		return err
+	}
+
+	chainHash, err := i.chain.BlockHash(ctx, number)
+	if err != nil {
+		// 链上该块已不存在（新链更短），视为重置
+		i.logger.Warn("chain reset detected: block missing on chain", "block", number)
+		return i.resetState(ctx)
+	}
+
+	if dbHash != chainHash.String() {
+		i.logger.Warn("chain reset detected: hash mismatch", "block", number, "db_hash", dbHash, "chain_hash", chainHash.Hex())
+		return i.resetState(ctx)
+	}
+	return nil
+}
+
+// resetState 清除与旧链相关的状态，把游标归零以便从新链起始块重新扫描。
+func (i *Indexer) resetState(ctx context.Context) error {
+	stmts := []struct {
+		sql string
+		arg interface{}
+	}{
+		{`DELETE FROM payments WHERE chain_id = $1`, i.cfg.ChainID},
+		{`DELETE FROM batches WHERE chain_id = $1`, i.cfg.ChainID},
+		{`DELETE FROM blocks WHERE chain_id = $1`, i.cfg.ChainID},
+		{`UPDATE orders SET state = 'submitted', tx_hash = NULL, block_number = NULL, confirmed_at = NULL, finalized_at = NULL WHERE state IN ('confirmed', 'failed', 'finalized')`, nil},
+		{`UPDATE indexer_cursor SET block_number = 0 WHERE id = 1`, nil},
+	}
+	for _, s := range stmts {
+		if s.arg != nil {
+			if _, err := i.db.ExecContext(ctx, s.sql, s.arg); err != nil {
+				return err
+			}
+		} else {
+			if _, err := i.db.ExecContext(ctx, s.sql); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
