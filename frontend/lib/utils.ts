@@ -41,20 +41,13 @@ export function getStatusColor(state: string): string {
 
 export function getStatusLabel(state: string): string {
   switch (state) {
-    case 'settled':
-      return '已完成'
-    case 'finalized':
-      return '已最终确认'
-    case 'confirmed':
-      return '已确认'
-    case 'pending':
-      return '待处理'
-    case 'submitted':
-      return '已提交'
-    case 'failed':
-      return '失败'
-    default:
-      return state
+    case 'settled': return 'status.settled'
+    case 'finalized': return 'status.finalized'
+    case 'confirmed': return 'status.confirmed'
+    case 'pending': return 'status.pending'
+    case 'submitted': return 'status.submitted'
+    case 'failed': return 'status.failed'
+    default: return state
   }
 }
 

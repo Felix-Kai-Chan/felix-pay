@@ -12,12 +12,13 @@ import {
   CheckCircle2,
 } from 'lucide-react'
 import { cn } from '@/components/ui/button'
+import { useTranslation } from '@/lib/i18n'
 
 const navigation = [
-  { name: '概览', href: '/', icon: LayoutDashboard },
-  { name: '发票', href: '/invoices', icon: FileText },
-  { name: '支付', href: '/payments', icon: CreditCard },
-  { name: '设置', href: '/settings', icon: Settings },
+  { key: 'nav.dashboard', href: '/', icon: LayoutDashboard },
+  { key: 'nav.invoices', href: '/invoices', icon: FileText },
+  { key: 'nav.payments', href: '/payments', icon: CreditCard },
+  { key: 'nav.settings', href: '/settings', icon: Settings },
 ]
 
 interface SidebarProps {
@@ -25,6 +26,7 @@ interface SidebarProps {
 }
 
 export function Sidebar({ className }: SidebarProps) {
+  const { t } = useTranslation()
   const pathname = usePathname()
   const [mounted, setMounted] = React.useState(false)
   React.useEffect(() => setMounted(true), [])
@@ -48,7 +50,7 @@ export function Sidebar({ className }: SidebarProps) {
           const isActive = mounted && (pathname === item.href || pathname.startsWith(item.href + '/'))
           return (
             <Link
-              key={item.name}
+              key={item.key}
               href={item.href}
               className={cn(
                 'flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors',
@@ -58,7 +60,7 @@ export function Sidebar({ className }: SidebarProps) {
               )}
             >
               <item.icon className="w-4 h-4" />
-              {item.name}
+              {t(item.key)}
             </Link>
           )
         })}
@@ -79,6 +81,7 @@ interface MobileNavProps {
 }
 
 export function MobileNav({ className }: MobileNavProps) {
+  const { t } = useTranslation()
   const pathname = usePathname()
 
   return (
@@ -87,7 +90,7 @@ export function MobileNav({ className }: MobileNavProps) {
         const isActive = pathname === item.href || pathname.startsWith(item.href + '/')
         return (
           <Link
-            key={item.name}
+            key={item.key}
             href={item.href}
             className={cn(
               'flex items-center gap-3 rounded-md px-4 py-3 text-sm font-medium transition-colors',
@@ -97,7 +100,7 @@ export function MobileNav({ className }: MobileNavProps) {
             )}
           >
             <item.icon className="w-4 h-4" />
-            {item.name}
+            {t(item.key)}
           </Link>
         )
       })}

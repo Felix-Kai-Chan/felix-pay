@@ -2,6 +2,7 @@
 import type { Metadata } from 'next'
 import { Inter } from 'next/font/google'
 import { Providers } from '@/components/providers'
+import { LanguageSwitcher } from '@/lib/i18n'
 import { Sidebar } from '@/components/nav/sidebar'
 import { ConnectButton } from '@/components/wallet/connect-button'
 import { CHAIN_LABEL } from '@/lib/api'
@@ -31,6 +32,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
                 <div className="hidden items-center gap-2 text-xs text-muted-foreground sm:flex">
                   <span className="h-2 w-2 rounded-full bg-green-500" /> {CHAIN_LABEL}
                 </div>
+                <LanguageSwitcher />
                 <ConnectButton />
               </header>
               <main className="flex-1 p-4 sm:p-6 lg:p-8">{children}</main>

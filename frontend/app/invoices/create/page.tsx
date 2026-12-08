@@ -17,6 +17,7 @@ import {
 import { createOrder } from '@/lib/api'
 import type { Address, Hex } from 'viem'
 import { concat, keccak256, stringToBytes, toHex } from 'viem'
+import { useTranslation } from '@/lib/i18n'
 
 interface CreateInvoiceForm {
   merchant: string
@@ -43,6 +44,7 @@ function toSmallestUnit(value: string): string {
 }
 
 export default function CreateInvoicePage() {
+  const { t } = useTranslation()
   const router = useRouter()
   const [form, setForm] = React.useState<CreateInvoiceForm>({
     merchant: '',
@@ -81,7 +83,7 @@ export default function CreateInvoicePage() {
         validBefore: res.validBefore,
       })
     } catch (e) {
-      setError(e instanceof Error ? e.message : '创建发票失败')
+      setError(e instanceof Error ? e.message : t('createFailed'))
     } finally {
       setLoading(false)
     }
@@ -99,22 +101,22 @@ export default function CreateInvoicePage() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <CheckCircle2 className="w-5 h-5 text-green-500" />
-              发票创建成功
+              {t('invoice.created')}
             </CardTitle>
-            <CardDescription>将以下链接发送给付款方，或在付款页面打开。</CardDescription>
+            <CardDescription>{t('invoice.sendLink')}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <p className="text-xs text-muted-foreground">支付 ID</p>
+                <p className="text-xs text-muted-foreground">{t('common.id')}</p>
                 <p className="text-xs font-mono text-muted-foreground truncate">{created.paymentId}</p>
               </div>
               <div>
-                <p className="text-xs text-muted-foreground">发票 ID</p>
+                <p className="text-xs text-muted-foreground">{t('common.invoiceId')}</p>
                 <p className="text-xs font-mono text-muted-foreground truncate">{created.invoiceId}</p>
               </div>
               <div>
-                <p className="text-xs text-muted-foreground">签名 Nonce</p>
+                <p className="text-xs text-muted-foreground">Signature Nonce</p>
                 <p className="text-xs font-mono text-muted-foreground truncate">{created.nonce}</p>
               </div>
               <div>
@@ -128,7 +130,7 @@ export default function CreateInvoicePage() {
             </div>
 
             <div className="flex items-center gap-2">
-              <p className="text-sm font-medium text-muted-foreground">Checkout 链接:</p>
+              <p className="text-sm font-medium text-muted-foreground">{t('invoice.checkoutLink')}:</p>
               <div className="flex-1 flex items-center gap-2 rounded-md border border-input bg-background">
                 <input
                   type="text"
@@ -150,7 +152,7 @@ export default function CreateInvoicePage() {
           </CardContent>
           <CardFooter>
             <Button onClick={() => router.push(`/checkout?paymentId=${created.paymentId}&invoiceId=${created.invoiceId}&nonce=${created.nonce}&validAfter=${created.validAfter}&validBefore=${created.validBefore}&merchant=${form.merchant}&amount=${toSmallestUnit(form.amount)}`)}>
-              前往付款页面
+              {t('invoice.goCheckout')}
             </Button>
           </CardFooter>
         </Card>
@@ -159,7 +161,7 @@ export default function CreateInvoicePage() {
             setCreated(null)
             setForm({ merchant: '', amount: '', invoiceId: '', validAfter: '', validBefore: '' })
           }}>
-            创建另一张发票
+            {t('invoice.createAnother')}
           </Button>
         </div>
       </div>
@@ -170,8 +172,8 @@ export default function CreateInvoicePage() {
     <div className="max-w-lg mx-auto">
       <Card>
         <CardHeader>
-          <CardTitle>创建发票</CardTitle>
-          <CardDescription>填写收款信息，生成付款链接发送给付款方。</CardDescription>
+          <CardTitle>{t('invoice.createTitle')}</CardTitle>
+          <CardDescription>{t('invoice.createSubtitle')}</CardDescription>
         </CardHeader>
         <CardContent>
           {error && (
@@ -182,17 +184,17 @@ export default function CreateInvoicePage() {
           <form id="create-invoice-form" onSubmit={handleSubmit} className="space-y-5">
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <label className="text-sm font-medium text-foreground">收款金额 (tUSD8)</label>
+                <label className="text-sm font-medium text-foreground">{t('invoice.amount')}</label>
                 <Input
                   type="number"
-                  placeholder="例如 100"
+                  placeholder={t('invoice.amountHint')}
                   value={form.amount}
                   onChange={(e) => setForm({ ...form, amount: e.target.value })}
                   required
                 />
               </div>
               <div className="space-y-2">
-                <label className="text-sm font-medium text-foreground">收款地址</label>
+                <label className="text-sm font-medium text-foreground">{t('invoice.merchant')}</label>
                 <Input
                   type="text"
                   placeholder="0x..."
@@ -203,17 +205,17 @@ export default function CreateInvoicePage() {
               </div>
             </div>
             <div className="space-y-2">
-              <label className="text-sm font-medium text-foreground">发票描述 (可选)</label>
+              <label className="text-sm font-medium text-foreground">{t('invoice.description')}</label>
               <Input
                 type="text"
-                placeholder="例如：订单 #12345"
+                placeholder={t('invoice.descriptionHint')}
                 value={form.invoiceId}
                 onChange={(e) => setForm({ ...form, invoiceId: e.target.value })}
               />
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <label className="text-sm font-medium text-foreground">生效时间 (Unix 秒)</label>
+                <label className="text-sm font-medium text-foreground">{t('invoice.validAfter')}</label>
                 <Input
                   type="number"
                   value={form.validAfter}
@@ -221,7 +223,7 @@ export default function CreateInvoicePage() {
                 />
               </div>
               <div className="space-y-2">
-                <label className="text-sm font-medium text-foreground">过期时间 (Unix 秒)</label>
+                <label className="text-sm font-medium text-foreground">{t('invoice.validBefore')}</label>
                 <Input
                   type="number"
                   value={form.validBefore}
@@ -233,7 +235,7 @@ export default function CreateInvoicePage() {
         </CardContent>
         <CardFooter>
           <Button type="submit" form="create-invoice-form" disabled={loading}>
-            创建发票
+            {t('invoice.submit')}
           </Button>
         </CardFooter>
       </Card>
