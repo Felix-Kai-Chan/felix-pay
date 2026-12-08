@@ -1,9 +1,13 @@
 import { Address, Hex } from 'viem'
 
-export const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:8080'
-export const RELAYER_URL =
-  process.env.NEXT_PUBLIC_RELAYER_URL || 'http://localhost:8081'
+// 留空表示走同源路径：next.config.ts 把 /api/v1/* 与 /relay 代理到后端和 relayer。
+// 这样隧道或正式域名下付款方的浏览器不需要再单独配置可达的 API 域名。
+function trimBase(value: string | undefined): string {
+  return value?.trim().replace(/\/+$/, '') || ''
+}
+
+export const API_BASE_URL = trimBase(process.env.NEXT_PUBLIC_API_BASE_URL)
+export const RELAYER_URL = trimBase(process.env.NEXT_PUBLIC_RELAYER_URL)
 const rawExplorerUrl = process.env.NEXT_PUBLIC_EXPLORER_URL
 export const EXPLORER_URL =
   rawExplorerUrl === undefined ? 'https://explorer-test.qday.info' : rawExplorerUrl
@@ -118,7 +122,8 @@ export async function relayPayment(data: RelayRequest): Promise<RelayResponse> {
 }
 
 export async function exportPayments(batchId?: Hex): Promise<Blob> {
-  const url = new URL(`${API_BASE_URL}/api/v1/export/payments`)
+  const origin = typeof window === 'undefined' ? 'http://localhost:3000' : window.location.origin
+  const url = new URL(`${API_BASE_URL}/api/v1/export/payments`, origin)
   if (batchId) url.searchParams.set('batchId', batchId)
   const res = await fetch(url.toString())
   if (!res.ok) throw new Error('Export failed')

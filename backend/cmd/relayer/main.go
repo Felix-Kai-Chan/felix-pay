@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -30,7 +31,7 @@ func main() {
 	tUSD8AddrStr := os.Getenv("TUSD8_ADDRESS")
 	tUSD8Addr := common.HexToAddress(tUSD8AddrStr)
 	logger.Info("env check", "TUSD8_ADDRESS", tUSD8AddrStr, "parsed", tUSD8Addr.Hex())
-	privateKeyHex := os.Getenv("RELAYER_PRIVATE_KEY")
+	privateKeyHex := strings.TrimPrefix(os.Getenv("RELAYER_PRIVATE_KEY"), "0x")
 	if privateKeyHex == "" {
 		logger.Error("RELAYER_PRIVATE_KEY is required")
 		os.Exit(1)
@@ -74,15 +75,26 @@ func main() {
 		w.Write([]byte(`{"txHash":"` + resp.TxHash + `","status":"` + resp.Status + `"}`))
 	})
 
+	// relayer 用自己的端口变量，避免与 API 的 LISTEN_ADDR 冲突。
+	// 云平台（Render/Railway）通过 PORT 注入端口，本地默认 9091。
+	listenAddr := os.Getenv("RELAYER_LISTEN_ADDR")
+	if listenAddr == "" {
+		if port := os.Getenv("PORT"); port != "" {
+			listenAddr = ":" + port
+		} else {
+			listenAddr = ":9091"
+		}
+	}
+
 	server := &http.Server{
-		Addr:         ":8081",
+		Addr:         listenAddr,
 		Handler:      httpx.WithCORS(mux),
 		ReadTimeout:  10 * time.Second,
 		WriteTimeout: 30 * time.Second,
 	}
 
 	go func() {
-		logger.Info("relayer starting", "addr", ":8081")
+		logger.Info("relayer starting", "addr", listenAddr)
 		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			logger.Error("relayer stopped", "err", err)
 			os.Exit(1)

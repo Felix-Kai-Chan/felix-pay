@@ -1,0 +1,79 @@
+# 生产/演示环境编排：Postgres + API + relayer + indexer
+# 用法（在仓库根目录）：
+#   cp deploy/.env.prod.example deploy/.env.prod   # 填好变量
+#   docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env.prod up -d --build
+services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-felix}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: ${POSTGRES_DB:-felix_pay}
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-felix} -d ${POSTGRES_DB:-felix_pay}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  server:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    command: ["/bin/server"]
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgres://felix:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-felix_pay}?sslmode=disable}
+      LISTEN_ADDR: ":9090"
+      # 前端通过 Next rewrite 同源代理，浏览器不直接跨域访问 API；这里仍限制为前端公网域名。
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-*}
+      CONTRACT_ADDR: ${CONTRACT_ADDR:-}
+    ports:
+      - "${API_PORT:-9090}:9090"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  relayer:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    command: ["/bin/relayer"]
+    restart: unless-stopped
+    environment:
+      RPC_URL: ${RPC_URL:?RPC_URL is required}
+      CONTRACT_ADDR: ${CONTRACT_ADDR:?CONTRACT_ADDR is required}
+      TUSD8_ADDRESS: ${TUSD8_ADDRESS:?TUSD8_ADDRESS is required}
+      # 只放在这里，绝不进入前端或 API 进程
+      RELAYER_PRIVATE_KEY: ${RELAYER_PRIVATE_KEY:?RELAYER_PRIVATE_KEY is required}
+      RELAYER_LISTEN_ADDR: ":9091"
+      PORT: "9091"
+    ports:
+      - "${RELAYER_PORT:-9091}:9091"
+
+  indexer:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    command: ["/bin/indexer"]
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgres://felix:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-felix_pay}?sslmode=disable}
+      RPC_URL: ${RPC_URL:?RPC_URL is required}
+      CONTRACT_ADDR: ${CONTRACT_ADDR:?CONTRACT_ADDR is required}
+      FINALITY_DEPTH: ${FINALITY_DEPTH:-12}
+      REORG_WINDOW: ${REORG_WINDOW:-64}
+      POLL_INTERVAL_SECONDS: ${POLL_INTERVAL_SECONDS:-5}
+
+volumes:
+  postgres_data:

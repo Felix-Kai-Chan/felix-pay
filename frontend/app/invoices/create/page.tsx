@@ -18,6 +18,7 @@ import { createOrder } from '@/lib/api'
 import type { Address, Hex } from 'viem'
 import { concat, keccak256, stringToBytes, toHex } from 'viem'
 import { useTranslation } from '@/lib/i18n'
+import { appBaseUrl, isUnshareableUrl } from '@/lib/share-url'
 
 interface CreateInvoiceForm {
   merchant: string
@@ -94,7 +95,12 @@ export default function CreateInvoicePage() {
   }
 
   if (created) {
-    const checkoutUrl = `${window.location.origin}/checkout?paymentId=${created.paymentId}&invoiceId=${created.invoiceId}&nonce=${created.nonce}&validAfter=${created.validAfter}&validBefore=${created.validBefore}&merchant=${form.merchant}&amount=${toSmallestUnit(form.amount)}`
+    const checkoutPath = `/checkout?paymentId=${created.paymentId}&invoiceId=${created.invoiceId}&nonce=${created.nonce}&validAfter=${created.validAfter}&validBefore=${created.validBefore}&merchant=${form.merchant}&amount=${toSmallestUnit(form.amount)}`
+    const checkoutUrl = `${appBaseUrl()}${checkoutPath}`
+    const linkWarnings: string[] = [
+      ...(isUnshareableUrl(checkoutUrl) ? [t('invoice.unshareableLink')] : []),
+      ...(process.env.NEXT_PUBLIC_CHAIN === 'local' ? [t('invoice.localChainWarn')] : []),
+    ]
     return (
       <div className="max-w-2xl mx-auto">
         <Card>
@@ -149,9 +155,18 @@ export default function CreateInvoicePage() {
                 </Button>
               </div>
             </div>
+
+            {linkWarnings.map((warning) => (
+              <p
+                key={warning}
+                className="rounded-md border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-800"
+              >
+                {warning}
+              </p>
+            ))}
           </CardContent>
           <CardFooter>
-            <Button onClick={() => router.push(`/checkout?paymentId=${created.paymentId}&invoiceId=${created.invoiceId}&nonce=${created.nonce}&validAfter=${created.validAfter}&validBefore=${created.validBefore}&merchant=${form.merchant}&amount=${toSmallestUnit(form.amount)}`)}>
+            <Button onClick={() => router.push(checkoutPath)}>
               {t('invoice.goCheckout')}
             </Button>
           </CardFooter>

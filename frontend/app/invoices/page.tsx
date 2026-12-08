@@ -16,8 +16,9 @@ import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton, SkeletonText } from '@/components/ui/skeleton'
 import { EmptyState } from '@/components/ui/empty-state'
-import { formatAmount, formatTime, getStatusColor, getStatusLabel } from '@/lib/utils'
+import { formatAmount, getStatusColor, getStatusLabel } from '@/lib/utils'
 import { exportPayments } from '@/lib/api'
+import { useTranslation } from '@/lib/i18n'
 
 interface InvoiceRow {
   payment_id: string
@@ -30,6 +31,7 @@ interface InvoiceRow {
 }
 
 export default function InvoicesPage() {
+  const { t } = useTranslation()
   const [invoices, setInvoices] = React.useState<InvoiceRow[]>([])
   const [loading, setLoading] = React.useState(true)
   const [error, setError] = React.useState<string | null>(null)
@@ -64,7 +66,7 @@ export default function InvoicesPage() {
       })
       setInvoices(rows)
     } catch (e) {
-      setError(e instanceof Error ? e.message : '加载失败')
+      setError(e instanceof Error ? e.message : t('common.error'))
     } finally {
       setLoading(false)
     }
@@ -102,7 +104,7 @@ export default function InvoicesPage() {
       <div className="flex flex-col items-center justify-center text-center py-20">
         <h2 className="text-sm font-semibold">{error}</h2>
         <Button variant="outline" onClick={() => window.location.reload()}>
-          重试
+          {t('common.retry')}
         </Button>
       </div>
     )
@@ -112,39 +114,46 @@ export default function InvoicesPage() {
     <div className="space-y-6">
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div className="flex flex-col gap-2">
-          <h1 className="text-2xl font-semibold">发票管理</h1>
-          <p className="text-muted-foreground">查看和管理您的收款发票</p>
+          <h1 className="text-2xl font-semibold">{t('invoices.title')}</h1>
+          <p className="text-muted-foreground">{t('invoices.subtitle')}</p>
         </div>
         <Link href="/invoices/create">
           <Button>
             <Plus className="ml-1 w-3 h-3" />
-            创建发票
+            {t('invoices.create')}
           </Button>
         </Link>
       </div>
 
       <div className="flex flex-col lg:flex-row gap-4">
-        <div className="flex-1 lg:w-96">
+        <div className="flex-1 lg:w-[260px]">
           <Card>
             <CardHeader>
               <div className="flex items-center gap-2">
                 <Search className="w-4 h-4 text-muted-foreground" />
                 <Input
-                  placeholder="搜索发票 ID 或付款地址"
+                  placeholder={t('invoices.search')}
                   className="w-full max-w-xs"
                 />
               </div>
             </CardHeader>
             <CardContent className="p-4 space-y-2">
               <div className="flex gap-2">
-                {['all', 'submitted', 'pending', 'confirmed', 'failed', 'settled'].map((status) => (
+                {[
+                  'all',
+                  'submitted',
+                  'pending',
+                  'confirmed',
+                  'failed',
+                  'settled',
+                ].map((status) => (
                   <Button
                     key={status}
                     variant={filterStatus === status ? 'default' : 'outline'}
                     size="sm"
                     onClick={() => setFilterStatus(status)}
                   >
-                    {getStatusLabel(status)}
+                    {t(status === 'all' ? 'status.all' : getStatusLabel(status))}
                   </Button>
                 ))}
               </div>
@@ -152,19 +161,23 @@ export default function InvoicesPage() {
           </Card>
         </div>
 
-        <div className="flex-1">
+        <div className="flex-1 min-w-0">
           <Card>
             <CardHeader>
-              <CardTitle>发票列表</CardTitle>
+              <CardTitle>{t('invoices.list')}</CardTitle>
             </CardHeader>
             <CardContent>
               {filteredInvoices.length === 0 ? (
                 <EmptyState
-                  title="暂无发票"
-                  description={filterStatus === 'all' ? '还没有创建任何发票' : `没有状态为 ${getStatusLabel(filterStatus)} 的发票`}
+                  title={t('invoices.empty')}
+                  description={
+                    filterStatus === 'all'
+                      ? t('invoices.emptyDesc')
+                      : `${t('invoices.emptyFilter')}${t(getStatusLabel(filterStatus))}`
+                  }
                   action={
                     <Link href="/invoices/create">
-                      <Button>创建发票</Button>
+                      <Button>{t('invoices.create')}</Button>
                     </Link>
                   }
                 />
@@ -173,42 +186,63 @@ export default function InvoicesPage() {
                   <table className="w-full text-sm text-left">
                     <thead>
                       <tr className="border-b border-border">
-                        <th className="pb-3 font-medium text-muted-foreground">发票 ID</th>
-                        <th className="pb-3 font-medium text-muted-foreground">付款方</th>
-                        <th className="pb-3 font-medium text-muted-foreground">收款方</th>
-                        <th className="pb-3 font-medium text-muted-foreground">金额</th>
-                        <th className="pb-3 font-medium text-muted-foreground">创建时间</th>
-                        <th className="pb-3 font-medium text-muted-foreground">状态</th>
-                        <th className="pb-3 font-medium text-muted-foreground text-right">操作</th>
+                        <th className="pb-3 font-medium text-muted-foreground">
+                          {t('common.invoiceId')}
+                        </th>
+                        <th className="pb-3 font-medium text-muted-foreground">
+                          {t('common.payer')}
+                        </th>
+                        <th className="pb-3 font-medium text-muted-foreground">
+                          {t('common.merchant')}
+                        </th>
+                        <th className="pb-3 font-medium text-muted-foreground">
+                          {t('common.amount')}
+                        </th>
+                        <th className="pb-3 font-medium text-muted-foreground">
+                          {t('common.created')}
+                        </th>
+                        <th className="pb-3 font-medium text-muted-foreground">
+                          {t('common.status')}
+                        </th>
+                        <th className="pb-3 font-medium text-muted-foreground text-right">
+                          {t('common.actions')}
+                        </th>
                       </tr>
                     </thead>
                     <tbody>
                       {filteredInvoices.map((inv) => (
-                        <tr key={inv.payment_id} className="border-b border-border hover:bg-muted/50 transition-colors">
+                        <tr
+                          key={inv.payment_id}
+                          className="border-b border-border hover:bg-muted/50 transition-colors"
+                        >
                           <td className="py-3 text-xs font-mono text-muted-foreground">
-                            {truncateMiddle(inv.invoice_id)}
+                            {inv.invoice_id.slice(0, 8)}…{inv.invoice_id.slice(-6)}
                           </td>
                           <td className="py-3 text-xs font-mono text-muted-foreground">
-                            {truncateMiddle(inv.payer)}
+                            {inv.payer.slice(0, 6)}…{inv.payer.slice(-4)}
                           </td>
                           <td className="py-3 text-xs font-mono text-muted-foreground">
-                            {truncateMiddle(inv.merchant)}
+                            {inv.merchant.slice(0, 6)}…{inv.merchant.slice(-4)}
                           </td>
                           <td className="py-3 text-xs font-mono text-muted-foreground">
                             {formatAmount(inv.value)} tUSD8
                           </td>
                           <td className="py-3 text-xs text-muted-foreground">
-                            {formatTime(Date.now() / 1000)}
+                            {inv.block_number ?? '—'}
                           </td>
                           <td className="py-3 text-xs">
-                            <Badge variant={getStatusColor(inv.status) as any}>
-                              {getStatusLabel(inv.status)}
-                            </Badge>
-                          </td>
+                            <Badge
+                              variant={getStatusColor(inv.status) as never}
+                            className="whitespace-nowrap"
+                          >
+                            {t(getStatusLabel(inv.status))}
+                          </Badge>
+                        </td>
                           <td className="py-3 text-right">
                             <Link href={`/payments/${inv.payment_id}`}>
                               <Button variant="outline" size="sm">
-                                查看详情 <ArrowRight className="ml-1 w-3 h-3" />
+                                {t('common.details')}
+                                <ArrowRight className="ml-1 w-3 h-3" />
                               </Button>
                             </Link>
                           </td>
@@ -224,9 +258,4 @@ export default function InvoicesPage() {
       </div>
     </div>
   )
-}
-
-function truncateMiddle(address: string, chars: number = 6): string {
-  if (!address) return ''
-  return `${address.slice(0, chars + 2)}…${address.slice(-chars)}`
 }
