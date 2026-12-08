@@ -58,6 +58,9 @@ func main() {
 	reorgWindow := envUint64("REORG_WINDOW", 64)
 	pollInterval := time.Duration(envUint64("POLL_INTERVAL_SECONDS", 5)) * time.Second
 
+	startBlock := envUint64("START_BLOCK", 1)
+	batchSize := envUint64("BATCH_SIZE", 500)
+
 	idx := indexer.NewIndexer(d, reader, indexer.Config{
 		RPCURL:        rpcURL,
 		ContractAddr:  contractAddr.Hex(),
@@ -65,9 +68,10 @@ func main() {
 		PollInterval:  pollInterval,
 		ReorgWindow:   reorgWindow,
 		FinalityDepth: finalityDepth,
-		StartBlock:    1,
-		BatchSize:     100,
+		StartBlock:    startBlock,
+		BatchSize:     batchSize,
 	}, logger)
+	logger.Info("indexer config", "finality_depth", finalityDepth, "reorg_window", reorgWindow, "poll_interval", pollInterval.String(), "start_block", startBlock, "batch_size", batchSize)
 	logger.Info("indexer config", "finality_depth", finalityDepth, "reorg_window", reorgWindow, "poll_interval", pollInterval.String())
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)

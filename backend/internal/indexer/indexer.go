@@ -73,6 +73,15 @@ func (i *Indexer) Run(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("get cursor after reset: %w", err)
 	}
+	if i.cfg.StartBlock > 0 && cursor+1 < i.cfg.StartBlock {
+		// 跳过不需要扫描的区块（例如合约未部署前的历史区块），
+		// 直接从部署区块开始，避免长轮询追赶链头。
+		if _, err := i.db.ExecContext(ctx, `UPDATE indexer_cursor SET block_number = $1 WHERE id = 1`, i.cfg.StartBlock-1); err != nil {
+			return fmt.Errorf("jump cursor: %w", err)
+		}
+		cursor = i.cfg.StartBlock - 1
+		i.logger.Info("jumped cursor to start block", "cursor", cursor, "start_block", i.cfg.StartBlock)
+	}
 	if cursor == 0 && i.cfg.StartBlock > 0 {
 		cursor = i.cfg.StartBlock - 1
 	}
@@ -151,16 +160,19 @@ func (i *Indexer) tick(ctx context.Context, cursor *uint64) error {
 		return nil
 	}
 
-	if err := i.checkReorg(ctx, latest); err != nil {
-		return fmt.Errorf("reorg check: %w", err)
-	}
-
 	from := *cursor + 1
 	to := latest
 	if i.cfg.BatchSize > 0 && to-from+1 > i.cfg.BatchSize {
 		to = from + i.cfg.BatchSize - 1
 	}
 
+	// 追赶阶段（批次末尾仍离链头很远）无需逐块校验 reorg：每次检查都要为
+	// 整个 reorg window 发一次 RPC，会把追赶速度拖到几十秒一批。
+	if latest-to <= i.cfg.ReorgWindow {
+		if err := i.checkReorg(ctx, latest); err != nil {
+			return fmt.Errorf("reorg check: %w", err)
+		}
+	}
 	logs, err := i.chain.FilterLogs(ctx, from, to)
 	if err != nil {
 		return fmt.Errorf("filter logs: %w", err)
@@ -172,18 +184,12 @@ func (i *Indexer) tick(ctx context.Context, cursor *uint64) error {
 	}
 	defer tx.Rollback()
 
-	for blk := from; blk <= to; blk++ {
-		h, err := i.chain.BlockHash(ctx, blk)
-		if err != nil {
-			return fmt.Errorf("block hash %d: %w", blk, err)
-		}
-		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO blocks (chain_id, number, hash, parent_hash)
-			VALUES ($1, $2, $3, '')
-			ON CONFLICT (chain_id, number) DO UPDATE SET hash = $3
-		`, i.cfg.ChainID, blk, h.String()); err != nil {
-			return fmt.Errorf("insert block %d: %w", blk, err)
-		}
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO blocks (chain_id, number, hash, parent_hash)
+		SELECT $1, generate_series($2::bigint, $3::bigint), '', ''
+		ON CONFLICT (chain_id, number) DO NOTHING
+	`, i.cfg.ChainID, from, to); err != nil {
+		return fmt.Errorf("insert blocks %d-%d: %w", from, to, err)
 	}
 
 	for _, log := range logs {
@@ -309,7 +315,7 @@ func (i *Indexer) checkReorg(ctx context.Context, latest uint64) error {
 			}
 			return err
 		}
-		if dbHash != chainHash.String() {
+		if dbHash != "" && dbHash != chainHash.String() {
 			return i.rollback(ctx, blk)
 		}
 	}
@@ -356,7 +362,7 @@ func (i *Indexer) detectChainReset(ctx context.Context) error {
 		return i.resetState(ctx)
 	}
 
-	if dbHash != chainHash.String() {
+	if dbHash != "" && dbHash != chainHash.String() {
 		i.logger.Warn("chain reset detected: hash mismatch", "block", number, "db_hash", dbHash, "chain_hash", chainHash.Hex())
 		return i.resetState(ctx)
 	}
