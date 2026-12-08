@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/csv"
 	"encoding/json"
+	"crypto/rand"
 	"fmt"
 	"io"
 	"log/slog"
@@ -88,17 +89,26 @@ func (h *Handlers) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		validBefore = validAfter + 24*3600
 	}
 
-	paymentId := common.BytesToHash(crypto.Keccak256([]byte(fmt.Sprintf("%d-%s-%s", now, body.Merchant, amount.String()))))
+	// invoiceId 由调用方提供时必须严格是 32 字节；缺省时用时间+商户+金额+随机数派生，
+	// 避免同一秒内批量下单时相互碰撞。
 	invoiceId := body.InvoiceId
 	if invoiceId == "" {
-		invoiceId = common.BytesToHash(crypto.Keccak256([]byte(fmt.Sprintf("%d-%s", now, body.Merchant)))).Hex()
+		var entropy [8]byte
+		if _, err := rand.Read(entropy[:]); err != nil {
+			http.Error(w, "generate invoiceId failed", http.StatusInternalServerError)
+			return
+		}
+		invoiceId = common.BytesToHash(crypto.Keccak256([]byte(fmt.Sprintf("%d-%s-%s-%x", now, body.Merchant, amount.String(), entropy)))).Hex()
 	}
 	if len(invoiceId) != 66 || !strings.HasPrefix(invoiceId, "0x") {
 		http.Error(w, "invoiceId must be a 32-byte hex value", http.StatusBadRequest)
 		return
 	}
-
 	invHash := common.HexToHash(invoiceId)
+
+	// paymentId 必须包含 invoiceId：批量下单场景下 (now, merchant, amount) 可能完全相同，
+	// 只用这三者派生会导致主键冲突，第二笔订单直接失败。
+	paymentId := common.BytesToHash(crypto.Keccak256([]byte(fmt.Sprintf("%d-%s-%s-%s", now, body.Merchant, amount.String(), invHash.Hex()))))
 	nonce := crypto.Keccak256Hash(append(common.LeftPadBytes(contractAddr.Bytes(), 32), invHash.Bytes()...))
 
 	ctx := r.Context()
