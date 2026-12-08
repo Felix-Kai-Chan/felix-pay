@@ -12,12 +12,18 @@ echo " FELIX Pay 一键部署 / One-Click Deploy"
 echo "========================================"
 
 # ---------- 检查工具 | Check tools ----------
-for cmd in docker go node npm; do
+for cmd in docker go node npm curl; do
   if ! command -v "$cmd" &>/dev/null; then
     echo "[ERR] 未安装 $cmd，请先安装 / $cmd not installed, please install first"
     exit 1
   fi
 done
+
+# Docker 守护进程必须运行，否则 compose 与镜像都无法拉起
+if ! docker info &>/dev/null; then
+  echo "[ERR] Docker 未运行，请先启动 Docker Desktop / Docker daemon is not running"
+  exit 1
+fi
 
 # ---------- 检查 .env ----------
 ENV_FILE="$ROOT_DIR/.env"
@@ -37,13 +43,19 @@ fi
 echo "[OK] PostgreSQL 已启动 / PostgreSQL started"
 
 # 等待 PostgreSQL 就绪 | Wait for PostgreSQL ready
+DB_READY=0
 for i in $(seq 1 30); do
-  if docker exec felix-pay-postgres pg_isready -U felix -d felix_pay &>/dev/null 2>&1; then
+  if docker compose exec -T postgres pg_isready &>/dev/null 2>&1; then
+    DB_READY=1
     echo "[OK] PostgreSQL 就绪 / PostgreSQL ready"
     break
   fi
   sleep 1
 done
+if [ "$DB_READY" -eq 0 ]; then
+  echo "[ERR] PostgreSQL 未能就绪，请检查 / PostgreSQL not ready, check: docker compose logs postgres"
+  exit 1
+fi
 
 # ---------- 编译 Go 二进制 | Build Go binaries ----------
 echo "[2/6] 编译 Go 后端 / relayer / indexer / Building Go binaries..."
@@ -62,6 +74,12 @@ set +a
 /tmp/felix-migrate
 echo "[OK] 数据库迁移完成 / DB migration done"
 
+# 合约地址缺失时明确警告：服务能起，但链上支付不可用
+if ! grep -qE '^CONTRACT_ADDR=0x[0-9a-fA-F]{40}$' "$ENV_FILE"; then
+  echo "[WARN] .env 中没有有效的 CONTRACT_ADDR / no valid CONTRACT_ADDR in .env"
+  echo "       页面可打开、可下单，但 relayer 无法广播 / UI works but relayer cannot broadcast"
+fi
+
 # ---------- 启动后端服务 | Start backend services ----------
 echo "[4/6] 启动后端 / relayer / indexer / Starting backend services..."
 pkill -f felix-server 2>/dev/null || true
@@ -73,27 +91,49 @@ nohup /tmp/felix-relayer > /tmp/felix-relayer.log 2>&1 < /dev/null &
 nohup /tmp/felix-indexer > /tmp/felix-indexer.log 2>&1 < /dev/null &
 
 # 等待后端健康检查 | Wait for backend health
+API_READY=0
 for i in $(seq 1 30); do
   if curl -sf "http://127.0.0.1:9090/healthz" &>/dev/null; then
+    API_READY=1
     echo "[OK] 后端 API 就绪 (9090) / Backend API ready (9090)"
     break
   fi
   sleep 1
 done
+if [ "$API_READY" -eq 0 ]; then
+  echo "[ERR] 后端未就绪 / Backend not ready. Check: tail -f /tmp/felix-server.log"
+  exit 1
+fi
 
+RELAYER_READY=0
 for i in $(seq 1 30); do
   if curl -sf "http://127.0.0.1:9091/healthz" &>/dev/null; then
+    RELAYER_READY=1
     echo "[OK] Relayer 就绪 (9091) / Relayer ready (9091)"
     break
   fi
   sleep 1
 done
+if [ "$RELAYER_READY" -eq 0 ]; then
+  echo "[ERR] Relayer 未就绪 / Relayer not ready. Check: tail -f /tmp/felix-relayer.log"
+  exit 1
+fi
 
 # ---------- 启动前端 | Start frontend ----------
 echo "[5/6] 启动前端 / Starting frontend..."
 cd "$ROOT_DIR/frontend"
+if [ ! -f .env.local ]; then
+  echo "[INFO] 未发现 frontend/.env.local，从 .env.example 生成 / creating frontend/.env.local"
+  cp .env.example .env.local
+fi
 if [ ! -d node_modules ]; then
+  echo "[INFO] 安装前端依赖 / Installing frontend deps..."
   npm install
+fi
+# 下单脚本依赖 frontend/node_modules 里的 viem
+if [ ! -d node_modules/viem ]; then
+  echo "[ERR] 缺少 viem 依赖，请运行 / missing viem, run: cd frontend && npm install"
+  exit 1
 fi
 nohup npm run dev > /tmp/felix-frontend.log 2>&1 < /dev/null &
 

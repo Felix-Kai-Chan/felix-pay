@@ -23,8 +23,22 @@ const ROOT_DIR = path.resolve(SCRIPT_DIR, '..');
 const FRONTEND_DIR = path.resolve(ROOT_DIR, 'frontend');
 const require = createRequire(path.join(FRONTEND_DIR, 'package.json'));
 
-const { privateKeyToAccount } = require('viem/accounts');
-const { signTypedData, parseSignature } = require('viem');
+// 依赖检查给出可执行的修复提示，而不是抛 ERR_MODULE_NOT_FOUND
+function loadViem() {
+  try {
+    return {
+      accounts: require('viem/accounts'),
+      core: require('viem'),
+    };
+  } catch {
+    console.error('[ERR] 缺少 viem 依赖 / missing viem dependency');
+    console.error('      修复 / fix: cd frontend && npm install');
+    process.exit(1);
+  }
+}
+
+const { privateKeyToAccount } = loadViem().accounts;
+const { parseSignature } = loadViem().core;
 
 function loadEnv(file) {
   const text = fs.readFileSync(file, 'utf8');
@@ -39,7 +53,14 @@ function loadEnv(file) {
   return env;
 }
 
-const env = loadEnv(path.join(ROOT_DIR, '.env'));
+let env;
+try {
+  env = loadEnv(path.join(ROOT_DIR, '.env'));
+} catch {
+  console.error('[ERR] 未找到 .env / .env not found');
+  console.error('      修复 / fix: cp .env.example .env');
+  process.exit(1);
+}
 
 const PRIVATE_KEY = env.PRIVATE_KEY;
 const RPC_URL = env.RPC_URL || 'https://rpc-test.qday.info';
@@ -234,18 +255,27 @@ async function main() {
   console.log('');
 
   // ---------- 步骤 5：查询每笔订单状态 / Step 5: Query each order status ----------
-  console.log(`[STEP 5] 查询每笔订单链上状态 / Querying each order status...`);
-  let allSettled = true;
-  for (let i = 0; i < ORDER_COUNT; i++) {
-    const order = orders[i];
-    const res = await fetch(`${API_BASE}/api/v1/orders/${order.paymentId}`);
-    const orderResp = await res.json();
-    const status = orderResp.state || 'unknown';
-    const txHash = orderResp.txHash || '—';
-    console.log(`  [${i + 1}/${ORDER_COUNT}] ${order.paymentId} -> ${status} (tx: ${txHash.slice(0, 16)}...)`);
-    if (status !== 'settled' && status !== 'confirmed' && status !== 'finalized') {
-      allSettled = false;
+  // 索引器有轮询延迟，这里最多等 90 秒；链上是否成功以 BatchExecuted 为准。
+  console.log(`[STEP 5] 等待索引器同步订单状态 / Waiting for indexer to catch up...`);
+  const isSettledState = (st) => st === 'settled' || st === 'confirmed' || st === 'finalized';
+
+  let statuses = [];
+  let allSettled = false;
+  for (let attempt = 0; attempt < 45; attempt++) {
+    statuses = [];
+    for (let i = 0; i < ORDER_COUNT; i++) {
+      const res = await fetch(`${API_BASE}/api/v1/orders/${orders[i].paymentId}`);
+      const orderResp = await res.json();
+      statuses.push({ id: orders[i].paymentId, status: orderResp.state || 'unknown', tx: orderResp.txHash || '—' });
     }
+    allSettled = statuses.every((x) => isSettledState(x.status));
+    if (allSettled) break;
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+
+  for (let i = 0; i < statuses.length; i++) {
+    const x = statuses[i];
+    console.log(`  [${i + 1}/${ORDER_COUNT}] ${x.id} -> ${x.status} (tx: ${x.tx.slice(0, 16)}...)`);
   }
   console.log('');
 
@@ -259,12 +289,18 @@ async function main() {
   console.log(`  链上状态:          ${receipt.status === '0x1' ? '成功 / SUCCESS' : '失败 / FAILED'}`);
   console.log(`  PaymentSettled:    ${settledCount}`);
   console.log(`  BatchExecuted:     ${batchExecutedCount} (total=${batchTotal}, succeeded=${batchSucceeded})`);
-  console.log(`  所有订单链上确认:   ${allSettled ? '是 / YES' : '否 / NO'}`);
+  console.log(`  索引器已同步:       ${allSettled ? '是 / YES' : '否 / NO（链上已成功，索引器稍后追上）'}`);
   console.log(`  Explorer:          https://explorer-test.qday.info/tx/${relayResp.txHash}`);
   console.log('========================================');
 
-  if (receipt.status !== '0x1' || !allSettled) {
+  // 判定标准：交易成功 且 BatchExecuted 报告成功笔数 == 订单数。
+  // 索引器同步延迟属于异步问题，不影响「批量上链成功」这个结论。
+  const chainOK = receipt.status === '0x1' && batchSucceeded === BigInt(ORDER_COUNT);
+  if (!chainOK) {
     process.exit(1);
+  }
+  if (!allSettled) {
+    console.log('  提示 / Note: 索引器尚未追上该区块，稍后刷新前端即可看到 / indexer lagging, refresh later');
   }
 }
 
