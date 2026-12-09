@@ -1,5 +1,26 @@
 # 开发日志
 
+## 2026-12-09 — MVP 收尾与仓库整理
+
+### 完成
+
+- Payment 合约部署到 Aevum Testnet：`0x0c7e323631980f77BBEc82D1737be0a0e55888fC`
+- 单笔与批量 relayer 均完成真实链上验证；批量测试证明多笔订单可由一笔 `payBatch` 交易处理
+- API、relayer、indexer 实际实现统一位于 `backend/`，删除空的根目录 `indexer/` 与 `relayer/` 占位 module
+- indexer 从合约部署区块开始追赶，批量写入区块并正确索引 `PaymentSettled` / `BatchExecuted`
+- 新增 `scripts/deploy.sh`、`scripts/order.sh`、`scripts/order.js`、`scripts/batch-relay.js`
+- 新增根目录 `README.md`，并保留 `README_zh.md` / `README_en.md` 详细版本
+- 合约测试：10 passed；Go 测试：全部通过
+
+### 当前运行端口
+
+- 前端：`3000`
+- API：`9090`
+- Relayer：`9091`
+- PostgreSQL：`5433`
+
+---
+
 > 记录每日进度、关键决策与阻塞项。最新记录在最上方。
 
 ---
