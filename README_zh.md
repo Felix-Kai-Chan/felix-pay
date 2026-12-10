@@ -2,6 +2,10 @@
 
 稳定币收款支付系统 — QDay Aevum Builder Challenge #1
 
+[![FELIX Pay 演示视频](https://img.youtube.com/vi/I9lyAV-XyoU/maxresdefault.jpg)](https://youtu.be/I9lyAV-XyoU)
+
+> 💡 **提示**：如果上方封面无法点击，请直接点击 **[这里跳转至 YouTube 观看高清演示](https://youtu.be/I9lyAV-XyoU)**。
+
 > **状态：MVP 已验证**  
 > 已跑通：合约部署（Aevum 测试网）→ 后端 API → relayer 广播 → indexer 索引 → 前端展示的完整链路。
 

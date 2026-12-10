@@ -2,6 +2,10 @@
 
 Stablecoin Collection Payment System — QDay Aevum Builder Challenge #1
 
+[![FELIX Pay Demo Video](https://img.youtube.com/vi/I9lyAV-XyoU/maxresdefault.jpg)](https://youtu.be/I9lyAV-XyoU)
+
+> 💡 **Note**: If the cover image above is not clickable, please click **[here to watch the high-definition demo on YouTube](https://youtu.be/I9lyAV-XyoU)**.
+
 > **Status: MVP verified**  
 > Full chain verified: Contract deployment (Aevum Testnet) → Backend API → Relayer broadcast → Indexer indexing → Frontend display.
 

@@ -10,6 +10,10 @@
 
 </div>
 
+[![FELIX Pay Demo Video](https://img.youtube.com/vi/I9lyAV-XyoU/maxresdefault.jpg)](https://youtu.be/I9lyAV-XyoU)
+
+> 💡 **Note**: If the cover image above is not clickable, please click **[here to watch the high-definition demo on YouTube](https://youtu.be/I9lyAV-XyoU)**.
+
 ## MVP status
 
 FELIX Pay has been verified end to end on Aevum Testnet: order creation → EIP-712 authorization → relayer broadcast → on-chain Payment events → indexer/PostgreSQL → frontend status.
