@@ -1,5 +1,8 @@
-export function formatAmount(raw: string, decimals: number = 6): string {
-  const num = BigInt(raw)
+export function formatAmount(raw: string | undefined | null, decimals: number = 6): string {
+  if (!raw || typeof raw !== 'string') return '0.000000'
+  // 只允许整数字符串（最小单位），防御非法输入
+  if (!/^\d+$/.test(raw.trim())) return '0.000000'
+  const num = BigInt(raw.trim())
   const divisor = BigInt(10 ** decimals)
   const integerPart = num / divisor
   const fractionalPart = num % divisor
