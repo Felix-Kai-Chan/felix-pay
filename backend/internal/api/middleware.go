@@ -8,6 +8,8 @@ import (
 	"encoding/hex"
 	"log/slog"
 	"net/http"
+	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -50,9 +52,26 @@ var (
 	limitMap = make(map[string]*ipWindow)
 )
 
-// rateLimitMiddleware 按客户端 IP 做固定窗口限流，默认每分钟 60 请求。
+// rateLimitPerMinute 返回每分钟允许的请求数，可用 RATE_LIMIT_PER_MINUTE 覆盖。
+// 前端收银台每 2 秒轮询一次（约 30 请求/分钟/页面），演示时通常同时开多个页面，
+// 默认值需要留出足够余量，否则会出现「页面开着就被限流」的情况。
+func rateLimitPerMinute() int {
+	const defaultLimit = 600
+	raw := os.Getenv("RATE_LIMIT_PER_MINUTE")
+	if raw == "" {
+		return defaultLimit
+	}
+	v, err := strconv.Atoi(raw)
+	if err != nil || v <= 0 {
+		return defaultLimit
+	}
+	return v
+}
+
+// rateLimitMiddleware 按客户端 IP 做固定窗口限流。
 func rateLimitMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		limit := rateLimitPerMinute()
 		ip := clientIP(r)
 		now := time.Now()
 
@@ -63,10 +82,13 @@ func rateLimitMiddleware(next http.Handler) http.Handler {
 			limitMap[ip] = wnd
 		}
 		wnd.count++
+		exceeded := wnd.count > limit
+		remainingReset := time.Until(wnd.reset)
 		limitMu.Unlock()
 
-		if wnd.count > 60 {
+		if exceeded {
 			w.Header().Set("X-Request-ID", getRequestID(r))
+			w.Header().Set("Retry-After", strconv.Itoa(int(remainingReset.Seconds())+1))
 			http.Error(w, "rate limit exceeded", http.StatusTooManyRequests)
 			return
 		}

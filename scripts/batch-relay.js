@@ -68,6 +68,43 @@ const TUSD8_ADDRESS = env.TUSD8_ADDRESS || '0x456569838f1d43009A91ebA4263147Afd7
 const API_BASE = 'http://127.0.0.1:9090';
 const RELAYER_BASE = 'http://127.0.0.1:9091';
 
+// 后端按 IP 限流（默认 60 请求/分钟），批量脚本必须自行退避重试。
+// 同时后端错误以纯文本返回，不能直接 res.json()，否则会抛 SyntaxError。
+const MAX_RETRIES = 6;
+
+async function fetchWithRetry(url, options = {}, retries = MAX_RETRIES) {
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    const res = await fetch(url, options);
+    const text = await res.text();
+
+    if (res.status === 429 || /rate limit/i.test(text)) {
+      const waitMs = Math.min(1000 * 2 ** attempt, 30000);
+      console.log(`  [WARN] 触发限流，${Math.round(waitMs / 1000)}s 后重试 / rate limited, retrying in ${Math.round(waitMs / 1000)}s`);
+      await new Promise((r) => setTimeout(r, waitMs));
+      continue;
+    }
+
+    let data = null;
+    try {
+      data = text ? JSON.parse(text) : null;
+    } catch {
+      if (attempt < retries) {
+        const waitMs = Math.min(500 * 2 ** attempt, 8000);
+        console.log(`  [WARN] 响应不是 JSON，${Math.round(waitMs / 1000)}s 后重试 / non-JSON response, retrying`);
+        await new Promise((r) => setTimeout(r, waitMs));
+        continue;
+      }
+      throw new Error(`Unexpected non-JSON response from ${url}: ${text.slice(0, 200)}`);
+    }
+
+    if (!res.ok) {
+      throw new Error(`${url} -> HTTP ${res.status}: ${text.slice(0, 200)}`);
+    }
+    return data;
+  }
+  throw new Error(`${url} 重试次数用尽 / retries exhausted`);
+}
+
 const ORDER_COUNT = parseInt(process.argv[2] ?? '5', 10);
 if (ORDER_COUNT < 1 || ORDER_COUNT > 100) {
   console.error('[ERR] 订单数量必须在 1-100 之间 / Order count must be between 1-100');
@@ -105,7 +142,7 @@ async function main() {
   for (let i = 0; i < ORDER_COUNT; i++) {
     const invoiceId = '0x' + randomBytes(32).toString('hex');
 
-    const createRes = await fetch(`${API_BASE}/api/v1/orders`, {
+    const order = await fetchWithRetry(`${API_BASE}/api/v1/orders`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -117,13 +154,8 @@ async function main() {
       }),
     });
 
-    if (!createRes.ok) {
-      const text = await createRes.text();
-      console.error(`[ERR] 第 ${i + 1} 笔订单创建失败 / Order ${i + 1} create failed:`, text);
-      process.exit(1);
-    }
-
-    const order = await createRes.json();
+    // 轻量节流：每笔之间留一点间隔，避免直接撞上每分钟 60 次的窗口
+    if (i < ORDER_COUNT - 1) await new Promise((r) => setTimeout(r, 150));
     orders.push(order);
     console.log(`  [${i + 1}/${ORDER_COUNT}] paymentId=${order.paymentId} invoiceId=${order.invoiceId}`);
   }
@@ -261,16 +293,21 @@ async function main() {
 
   let statuses = [];
   let allSettled = false;
-  for (let attempt = 0; attempt < 45; attempt++) {
+  const MAX_POLL_ROUNDS = 20;
+  for (let attempt = 0; attempt < MAX_POLL_ROUNDS; attempt++) {
     statuses = [];
     for (let i = 0; i < ORDER_COUNT; i++) {
-      const res = await fetch(`${API_BASE}/api/v1/orders/${orders[i].paymentId}`);
-      const orderResp = await res.json();
-      statuses.push({ id: orders[i].paymentId, status: orderResp.state || 'unknown', tx: orderResp.txHash || '—' });
+      try {
+        const orderResp = await fetchWithRetry(`${API_BASE}/api/v1/orders/${orders[i].paymentId}`, {}, 2);
+        statuses.push({ id: orders[i].paymentId, status: orderResp.state || 'unknown', tx: orderResp.txHash || '—' });
+      } catch (e) {
+        statuses.push({ id: orders[i].paymentId, status: 'unknown', tx: '—' });
+      }
     }
     allSettled = statuses.every((x) => isSettledState(x.status));
     if (allSettled) break;
-    await new Promise((r) => setTimeout(r, 2000));
+    // 轮询间隔放长，避免自己把限流额度打满
+    await new Promise((r) => setTimeout(r, 5000));
   }
 
   for (let i = 0; i < statuses.length; i++) {
