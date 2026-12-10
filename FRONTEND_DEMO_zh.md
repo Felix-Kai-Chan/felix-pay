@@ -141,6 +141,7 @@ http://localhost:3000/checkout?paymentId=...&invoiceId=...&nonce=...&validAfter=
 | 签名后没反应 | Relayer 未启动 | 检查 `tail -f /tmp/felix-relayer.log` |
 | 状态长期不更新 | Indexer 未追上 | 检查 `tail -f /tmp/felix-indexer.log` |
 | 钱包提示网络错误 | 前端链配置不是 Aevum | 检查 `.env.local` `NEXT_PUBLIC_CHAIN=aevum` |
+| Checkout 页面崩溃 / 报错 | `formatAmount` 接收非法金额参数（已修复） | 已在 `lib/utils.ts` 做输入校验，最新版已部署 |
 
 ---
 

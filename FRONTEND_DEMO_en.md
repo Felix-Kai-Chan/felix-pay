@@ -141,6 +141,7 @@ Return to `/invoices`, the newly created invoice is shown with updated status.
 | No response after sign | Relayer not started | Check `tail -f /tmp/felix-relayer.log` |
 | Status not updating | Indexer not caught up | Check `tail -f /tmp/felix-indexer.log` |
 | Wallet network error | Frontend chain config not Aevum | Check `.env.local` `NEXT_PUBLIC_CHAIN=aevum` |
+| Checkout page crashes / errors | `formatAmount` receives invalid amount parameter (fixed) | Input validation added in `lib/utils.ts`, latest version deployed |
 
 ---
 
